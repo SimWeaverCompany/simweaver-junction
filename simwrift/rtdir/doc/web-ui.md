@@ -134,8 +134,12 @@ Click **Config** to see the configuration it runs with. Below the header are thr
 - Tick **+ related** to add the objects that refer to the shown ones. For example, it adds
   the radios hosted on the selected aircraft.
 - The list loads 200 objects at a time, and more as you scroll.
-- Each row shows the label (the RPR `Marking`, when there is one), the class, the key
-  attributes, and how long ago the object was last updated.
+- Each row shows the label, the class, the key attributes, and how long ago the object was
+  last updated. The label is the NETN `Callsign` when the object has one (0.14.8), else the
+  RPR `Marking`, else the HLA instance name.
+- Objects with an RPR `Spatial` (0.14.8) also show a small heading arrow, the heading and the
+  speed as of the last update (`▲ 274° · 243 kt`), in the unit chosen for that kind of entity
+  (below).
 - New objects are not pushed into the list while you read it. A **▲ N new objects** banner
   appears instead; click it to reload the list.
 - **Click a row** to open the object:
@@ -150,6 +154,36 @@ Click **Config** to see the configuration it runs with. Below the header are thr
       (*≈ Combat Vehicle 90 (CV90)*). Hover over it for the whole chain, from the kind to the
       variant. The list rows show the short form. Without the file (installation guide, 2.10)
       only the numbers are shown.
+  - **Kinematics** (0.14.8): for objects with an RPR `Spatial` (RPR v2 and v3, DIS, and FOMs
+    that extend RPR such as NETN), four instruments above the attributes, drawn from the
+    dead-reckoned position (`DRSpatial`):
+    - **Heading:** a compass, north up. The amber needle is the heading; the blue mark on the
+      ring the course over ground (it differs with wind, current or drift); the green arc
+      shows where the heading will be in 10 seconds at the present turn rate.
+    - **Roll, from behind:** the entity seen from behind against a level horizon, with a bank
+      scale. Positive roll is right side down.
+    - **Pitch, from side:** the entity from the side, nose to the right, with a pitch scale.
+      For aircraft the dashed blue line is the flight path (the climb or descent angle), so
+      pitch and actual path can be compared.
+    - **Speed:** a dial with a range that suits the entity (0-400 kt for aircraft, 0-100 km/h
+      for ground vehicles, 0-40 kt for ships; larger when needed). The blue mark is the ground
+      speed. Click the unit to switch between kt, km/h and m/s; the choice is remembered per
+      kind of entity (aircraft, ground vehicles, ships, others), also for the list rows.
+    - The silhouette follows the entity type (kind platform: land, air or surface); others
+      get a plain marker.
+    - The header says how fresh the picture is: *last update 0.4 s ago*; amber *no update
+      14.2 s · extrapolating* after 12 seconds without an update (HLA federates often send
+      only when the dead-reckoning error grows, so a few seconds are normal); red *held at
+      the 30 s limit* once the server stops extrapolating (the instruments dim), or
+      *removed*. An entity that does not move says *not moving* and never turns amber or red.
+    - Between the once-a-second updates of `DRSpatial` the needles move smoothly. A rotating
+      dead-reckoning algorithm (`DRM_RPW`, `RVW`, `RPB`, `RVB`) turns them with the
+      entity's angular velocity; the turn rate then comes from it too. With the other
+      algorithms the orientation stays as last sent until the next update, as dead reckoning
+      does, and the turn rate is taken from the heading's changes between updates.
+    - Static entities (`Static` algorithm) show heading and attitude, and *STATIC* instead
+      of a speed.
+    - **▾** folds the instruments away (remembered).
   - **HEX** shows the raw bytes of an attribute.
   - **References** lists the objects this one points to, and **Referenced by** the objects
     that point to it.

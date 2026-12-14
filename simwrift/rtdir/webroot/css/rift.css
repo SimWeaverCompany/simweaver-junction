@@ -1348,6 +1348,68 @@ button.chip:hover { background: var(--blue); color: var(--bg-deep); }
   .ds-facts { display: none; }
 }
 
+/* ---------- 0.14.8: kinematics strip (js/kinematics-strip.js) ---------- */
+:root { --kin-sky: #0e1511; --kin-ground: #1c1a12; --kin-sea: #0d1a22; --kin-body: #cfd9cb; --kin-face: #070a08; }
+html.light { --kin-sky: #f3f1e8; --kin-ground: #ddd4bd; --kin-sea: #c9dbe4; --kin-body: #3f4836; --kin-face: #fbfaf5; }
+.obj-motion { display: inline-flex; align-items: center; gap: 5px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.kin-arrow path { fill: var(--amber); }
+.kin { margin-bottom: 10px; border: 1px solid var(--rule-strong); background: var(--bg-input); border-radius: 2px; }
+.kin-head {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 6px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; color: var(--fg-dim);
+}
+.kin:not(.folded) .kin-head { border-bottom: 1px solid var(--rule); }
+.kin-fold { padding: 0 4px; min-width: 20px; color: var(--fg-dim); font-size: 11px; }
+.kin-idx { font-weight: 700; color: var(--bg-deep); background: var(--accent); padding: 1px 6px; letter-spacing: 0.08em; }
+.kin-title { color: var(--fg); text-transform: uppercase; }
+.kin-alg { color: var(--fg-faint); }
+.kin-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); text-align: right; }
+.kin-lamp { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+.kin[data-state="old"] .kin-status { color: var(--amber); }
+.kin[data-state="still"] .kin-status { color: var(--fg-dim); }
+.kin[data-state="held"] .kin-status, .kin[data-state="removed"] .kin-status { color: var(--err); }
+.kin[data-state="held"] .kin-grid, .kin[data-state="removed"] .kin-grid { opacity: 0.45; }
+.kin.folded .kin-grid { display: none; }
+.kin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px 14px; padding: 8px 10px 10px; }
+.kin-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.kin-tile-head {
+  align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint);
+}
+.kin-tile-head > span:last-child:not(.kin-unit) { color: var(--fg-faint); opacity: 0.8; }
+.kin-unit { padding: 0 5px; font-size: 9.5px; letter-spacing: 0.08em; color: var(--accent); text-transform: none; }
+.kin-dial { width: 100%; max-width: 180px; height: auto; display: block; }
+.kin-big { font-family: var(--mono); font-size: 16px; color: var(--amber); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kin-sub { font-family: var(--mono); font-size: 10.5px; color: var(--fg-dim); text-align: center; font-variant-numeric: tabular-nums; }
+.kin-tile[data-static="yes"] .kin-big { color: var(--fg-faint); font-size: 13px; letter-spacing: 0.14em; }
+.kin-face { fill: var(--kin-face); stroke: var(--rule-strong); }
+.kin-rim { fill: none; stroke: var(--rule-strong); }
+.kin-sky { fill: var(--kin-sky); }
+.kin-ground { fill: var(--kin-ground); }
+.kin-ground.kin-sea, .kin-water { fill: var(--kin-sea); }
+.kin-water { opacity: 0.6; }
+.kin-horizon { stroke: var(--rule-strong); }
+.kin-body { fill: var(--kin-body); }
+.kin-body .kin-dim { fill: var(--fg-dim); }
+.kin-body .kin-cut { fill: var(--bg-panel); }
+.kin-body .kin-canopy { fill: var(--blue); }
+.kin-tick { stroke: var(--fg-faint); stroke-width: 1; fill: none; }
+.kin-tick.kin-major { stroke: var(--fg-dim); stroke-width: 1.5; }
+.kin-lbl { font-family: var(--mono); font-size: 10px; fill: var(--fg-dim); text-anchor: middle; dominant-baseline: central; }
+.kin-lbl.kin-small { font-size: 9px; fill: var(--fg-faint); }
+.kin-lbl.kin-north { fill: var(--amber); font-size: 12px; font-weight: 700; }
+.kin-lbl.kin-cardinal { fill: var(--fg); font-size: 12px; }
+.kin-lbl.kin-unit { font-size: 10px; letter-spacing: 1.5px; }
+.kin-digits { font-family: var(--mono); font-size: 24px; fill: var(--amber); text-anchor: middle; dominant-baseline: central; }
+.kin-needle { fill: var(--amber); }
+.kin-tail { fill: var(--fg-faint); }
+.kin-hub { fill: var(--bg-panel); stroke: var(--amber); stroke-width: 1.5; }
+.kin-mark { fill: none; stroke: var(--blue); stroke-width: 1.6; }
+.kin-path { stroke: var(--blue); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.kin-trend { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; opacity: 0.85; }
+.kin-spd-track { fill: none; stroke: var(--rule); stroke-width: 5; }
+.kin-spd-arc { fill: none; stroke: var(--accent); stroke-width: 5; opacity: 0.8; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

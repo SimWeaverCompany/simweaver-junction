@@ -3,7 +3,9 @@ package com.simweaver.rift.api;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +53,47 @@ public final class RiftJson {
             if (a != null) attrs.add(member(a, false));
         }
         m.put("attributes", attrs);
+        Map<String, Object> motion = motion(o);                 // 0.14.8: heading and speed for the row
+        if (motion != null) m.put("motion", motion);
         return m;
+    }
+
+    /** The RPR attribute the motion summary and the kinematics strip are read from. */
+    public static final String SPATIAL_ATTRIBUTE = "Spatial";
+
+    /**
+     * 0.14.8: heading (degrees true, 0-359, whole) and speed (m/s, one decimal) of the received
+     * {@code Spatial} (its derived values, as of the last update), for the object list's row;
+     * null when the object has no decoded Spatial with a heading (e.g. a relative spatial).
+     * {@code static} is true for the Static algorithm (no speed).
+     */
+    public static Map<String, Object> motion(RiftObjectView o) {
+        RiftMemberView s = o.attributes().get(SPATIAL_ATTRIBUTE);
+        if (s == null || s.value() == null) return null;
+        Double heading = null;
+        Double speed = null;
+        for (ValueNode.Named d : s.value().derived()) {
+            if ("Heading".equals(d.name)) heading = number(d.node);
+            else if ("Speed".equals(d.name)) speed = number(d.node);
+        }
+        if (heading == null || heading.isNaN() || heading.isInfinite()) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        long h = Math.round(heading) % 360;
+        m.put("heading", h < 0 ? h + 360 : h);
+        if (speed != null && !speed.isNaN() && !speed.isInfinite()) m.put("speed", Math.round(speed * 10) / 10.0);
+        else m.put("static", Boolean.TRUE);
+        return m;
+    }
+
+    /** The motion summary as a key: equal keys need no new list patch (0.14.8). */
+    static String motionKey(RiftObjectView o) {
+        Map<String, Object> m = motion(o);
+        return m == null ? "" : m.get("heading") + "/" + m.get("speed");
+    }
+
+    private static Double number(ValueNode v) {
+        Object x = v == null ? null : v.scalar();
+        return x instanceof Number ? ((Number) x).doubleValue() : null;
     }
 
     /**
@@ -159,16 +201,43 @@ public final class RiftJson {
     /** Attribute whose text is the display label (RPR BaseEntity.Marking). */
     public static final String LABEL_ATTRIBUTE = "Marking";
 
-    /** Display label: the view's label, else the RPR Marking text, else the instance name. */
+    /** 0.14.8: the NETN-ENTITY call sign (BaseEntity.Callsign); preferred over the Marking when set. */
+    public static final String CALLSIGN_ATTRIBUTE = "Callsign";
+
+    /** The attributes a label is taken from, in order of preference (0.14.8). */
+    public static final List<String> LABEL_ATTRIBUTES =
+        Collections.unmodifiableList(Arrays.asList(CALLSIGN_ATTRIBUTE, LABEL_ATTRIBUTE));
+
+    /**
+     * Display label: the view's label, else the NETN Callsign (0.14.8), else the RPR Marking text,
+     * else the instance name. An empty or blank value counts as not set.
+     */
     public static String labelOf(RiftObjectView o) {
         String l = o.label();
         if (l != null && !l.trim().isEmpty()) return l;
-        RiftMemberView marking = o.attributes().get(LABEL_ATTRIBUTE);
-        if (marking != null && marking.value() != null) {
-            String t = marking.value().text();
-            if (t != null && !t.trim().isEmpty()) return t.trim();
+        for (String name : LABEL_ATTRIBUTES) {
+            String t = textOf(o.attributes().get(name));
+            if (t != null) return t;
         }
         return o.instanceName();
+    }
+
+    /** True when one of the attributes changes an object's label (0.14.8: Callsign or Marking). */
+    public static boolean affectsLabel(Collection<String> changed) {
+        for (String name : LABEL_ATTRIBUTES) {
+            if (changed.contains(name)) return true;
+        }
+        return false;
+    }
+
+    /** The trimmed text of a member, null when it is missing or blank (a string's quotes are dropped). */
+    static String textOf(RiftMemberView m) {
+        if (m == null || m.value() == null) return null;
+        String t = m.value().text();
+        if (t == null) return null;
+        t = t.trim();
+        if (t.length() >= 2 && t.charAt(0) == '"' && t.charAt(t.length() - 1) == '"') t = t.substring(1, t.length() - 1).trim();
+        return t.isEmpty() ? null : t;
     }
 
     /** Short reference used in chips: {instanceid, label, classname}. */

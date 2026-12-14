@@ -54,6 +54,13 @@ public final class RiftEventPublisher {
     private final ConcurrentHashMap<String, Integer> classCounts = new ConcurrentHashMap<>();
     /** Objects with computed attributes (e.g. DRSpatial), refreshed by tick() for pages showing them. */
     private final ConcurrentHashMap<String, RiftObjectView> computedObjects = new ConcurrentHashMap<>();
+    /**
+     * 0.14.8: the motion summary (heading, speed) last sent in each object's list view, and the
+     * objects whose summary changed since: sent at the next tick(), so a manoeuvring entity patches
+     * its row at most once per second.
+     */
+    private final ConcurrentHashMap<String, String> motionSent = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RiftObjectView> motionPending = new ConcurrentHashMap<>();
 
     // interaction window, guarded by windowLock
     private final Object windowLock = new Object();
@@ -100,6 +107,7 @@ public final class RiftEventPublisher {
         int n = classCounts.merge(cq, 1, Integer::sum);
         if (hub.hasSubscribers(topicObjects)) {
             hub.publishPatch(topicObjects, RiftJson.single(o.externalId(), json.listView(o)));
+            motionSent.put(o.externalId(), RiftJson.motionKey(o));
         }
         publishClassCount(cq, n);
     }
@@ -124,10 +132,16 @@ public final class RiftEventPublisher {
             hub.publishPatch(topic, patch);
         }
         if (o.hasComputedAttributes()) computedObjects.put(iid, o);
-        if (hub.hasSubscribers(topicObjects)
-                && (changed.contains(RiftJson.LABEL_ATTRIBUTE)                // the row label
-                    || json.profiles().affectsListView(o.classNameQ(), changed, o.attributes().keySet()))) {
-            hub.publishPatch(topicObjects, RiftJson.single(iid, json.listView(o)));
+        if (hub.hasSubscribers(topicObjects)) {
+            if (RiftJson.affectsLabel(changed)                                  // the row label (Callsign, Marking)
+                    || json.profiles().affectsListView(o.classNameQ(), changed, o.attributes().keySet())) {
+                hub.publishPatch(topicObjects, RiftJson.single(iid, json.listView(o)));
+                motionSent.put(iid, RiftJson.motionKey(o));
+                motionPending.remove(iid);
+            } else if (changed.contains(RiftJson.SPATIAL_ATTRIBUTE)
+                    && !RiftJson.motionKey(o).equals(motionSent.get(iid))) {
+                motionPending.put(iid, o);                                      // the row's heading / speed: at the next tick
+            }
         }
     }
 
@@ -139,6 +153,8 @@ public final class RiftEventPublisher {
     public void objectRemoved(RiftObjectView o, long seq) {
         String iid = o.externalId();
         computedObjects.remove(iid);
+        motionSent.remove(iid);
+        motionPending.remove(iid);
         String cq = o.classNameQ();
         Integer n = classCounts.computeIfPresent(cq, (k, v) -> v > 1 ? v - 1 : null);
 
@@ -239,6 +255,21 @@ public final class RiftEventPublisher {
             rollWindow(System.nanoTime());
         }
         publishComputed(System.currentTimeMillis());
+        publishMotion();
+    }
+
+    /** 0.14.8: the list views whose heading or speed changed since the last tick. */
+    void publishMotion() {
+        if (motionPending.isEmpty()) return;
+        boolean live = hub.hasSubscribers(topicObjects);
+        for (String iid : motionPending.keySet()) {
+            RiftObjectView o = motionPending.remove(iid);
+            if (o == null || o.removed() || !live) continue;
+            String key = RiftJson.motionKey(o);
+            if (key.equals(motionSent.get(iid))) continue;
+            hub.publishPatch(topicObjects, RiftJson.single(iid, json.listView(o)));
+            motionSent.put(iid, key);
+        }
     }
 
     /**

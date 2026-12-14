@@ -10,7 +10,7 @@ over HTTPS:
 The SimWeaver Rift Web UI is built only on this API, so anything the Web UI shows, another
 tool can get the same way.
 
-API state: SimWeaver Rift 0.14.5, November 2026 (no changes since 0.14.1).
+API state: SimWeaver Rift 0.14.8, December 2026 (no changes since 0.14.1).
 
 ---
 
@@ -653,6 +653,7 @@ Beams are also listed as `children` of their host, with `"relation": "beam"`; de
   "rev": 48207,
   "updatecount": 5123,
   "producer": "VBS4-1",
+  "motion": { "heading": 274, "speed": 125.3 },
   "attributes": [
     {
       "name": "EntityIdentifier", "datatype": "EntityIdentifierStruct",
@@ -672,7 +673,7 @@ Beams are also listed as `children` of their host, with `"relation": "beam"`; de
 |---|---|
 | `instanceid` | Rift's id for the object (section 1, Identifiers) |
 | `instancename` | The HLA object instance name. RPR `RTIobjectId` references point to it |
-| `label` | Display name: the RPR `Marking` text when the object has one, else `instancename` |
+| `label` | Display name: the NETN `Callsign` when the object has one that is not empty (0.14.8), else the RPR `Marking` text, else `instancename` |
 | `view` | `"list"` or `"full"` |
 | `state` | `"active"` or `"removed"`. A removed object also has `"removed"` with the time |
 | `discovered` | When Rift discovered the object |
@@ -681,6 +682,7 @@ Beams are also listed as `children` of their host, with `"relation": "beam"`; de
 | `updatecount` | Attribute updates received for the object |
 | `producer` | Name of the federate that registered the object, when known |
 | `attributes` | **List view:** only the key attributes chosen for the class on the server, as shallow nodes. **Full view:** all received attributes, as full nodes |
+| `motion` | 0.14.8, list view, objects with an RPR `Spatial`: `{"heading": 274, "speed": 125.3}` as of the last update: heading in whole degrees true (0-359), speed in m/s with one decimal; `{"heading": 274, "static": true}` for the Static algorithm. Missing when the object has no Spatial with a heading. A change patches the row at most once per second |
 
 ### 7.2 Object, full view
 
@@ -1398,7 +1400,7 @@ curl -k https://localhost:8843/api/mcp -H "Authorization: Bearer $TOKEN" -H "Con
     "closing_mps":400.0,"closing_kt":777.5,
     "cpa":{"in_s":74.8,"at":"2026-11-23T04:35:11.036Z","range_m":0.0,"range_nm":0.0,"assumes":"both keep their present course and speed"}},
   "isError":false,
-  "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"SimWeaver Junction & Rift Server","version":"0.14.5"}}}}
+  "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"SimWeaver Junction & Rift Server","version":"0.14.8"}}}}
 ```
 
 ---

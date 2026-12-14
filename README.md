@@ -9,7 +9,7 @@ SimWeaver Junction is a server for distributed simulation with HLA and DIS. It c
 It is written in Java 11 with no third-party libraries. The only external piece is the HLA RTI
 of your choice, and only for the HLA parts.
 
-Version 0.14.5 · BSD 3-Clause License · © 2026 Simweaver AB
+Version 0.14.8 · BSD 3-Clause License · © 2026 Simweaver AB
 
 ![The Rift map: a DIS exercise around Gotland, with aircraft, ships and ground units of two forces and their radar and jammer beams](simwrift/rtdir/doc/img/rift-map.png)
 
@@ -103,7 +103,7 @@ DIS session shared by three of them (one of them reached through another).*
 
 - With `api.auth.enabled=true`, every REST call, live stream and map tile needs an **API token**
   (`Authorization: Bearer swt_…`), and the web UI signs in once on a login page with it.
-- Tokens are made on the server (`run.sh --new-token=<name>`); the server keeps only their
+- Tokens are made on the server (`run.sh --new-token=<name>`, or the setup wizard); the server keeps only their
   hashes, and deleting a token's lines from its file revokes it at once.
 
 **MCP: tools for AI assistants** (0.14.0, off unless configured)
@@ -194,6 +194,12 @@ instead (`--root=/var/lib/simweaver-junction`, or `JUNCTION_SITE`), so an update
 program folder and never touches the settings. The installation guide
 (`doc/simweaver-rift-install-and-config.md`) covers it: services, Docker, updating, maps and every
 setting.
+
+To set it up step by step, run `run.sh --setup` (Windows: `run.bat --setup`): a wizard for the
+server settings, HTTPS certificates (also from the PEM files a CA delivers), API tokens and
+datasource configurations, which shows each change before writing it and keeps a backup.
+`run.sh --check` checks the whole configuration and says what is wrong, where, and what to do
+(exit status 0, 1 or 2, or `--json` for monitoring).
 
 ---
 

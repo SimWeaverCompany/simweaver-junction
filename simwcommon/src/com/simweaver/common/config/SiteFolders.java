@@ -142,6 +142,18 @@ public final class SiteFolders {
     }
 
     /**
+     * 0.14.7: whether a file name says the admin laid the file aside: a hidden file ({@code .x}), an editor's
+     * backup ({@code x~}), or one ending in {@code .off}, {@code .bak}, {@code .orig}, {@code .old} or
+     * {@code .disabled} (any case). The server does not read such files as datasource configurations; the setup
+     * wizard turns a configuration off by adding {@code .off}.
+     */
+    public static boolean isLaidAside(String fileName) {
+        String l = fileName.toLowerCase(java.util.Locale.ROOT);
+        return fileName.startsWith(".") || l.endsWith("~") || l.endsWith(".off") || l.endsWith(".bak") || l.endsWith(".orig")
+                || l.endsWith(".old") || l.endsWith(".disabled");
+    }
+
+    /**
      * Takes the site's lock ({@code <root>/.lock}, held until the process ends) and writes this process's id
      * into it.
      *

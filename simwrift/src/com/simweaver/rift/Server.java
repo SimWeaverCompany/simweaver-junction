@@ -37,7 +37,7 @@ public class Server {
      * has one); then the command line. Sets the folders ({@link com.simweaver.common.config.SimwPaths}) for every
      * other default. 0.14.5: the site is {@code root} (the program folder in the simple way).
      */
-    static SimwProperties readSettings(java.nio.file.Path program, java.nio.file.Path root, String[] args) {
+    public static SimwProperties readSettings(java.nio.file.Path program, java.nio.file.Path root, String[] args) {
         SimwProperties fromArgs = new SimwProperties();
         new SimwArgs().withConfigKeys("config").parseInto(fromArgs, args);
         SimwProperties cfg = new SimwProperties();
@@ -260,10 +260,12 @@ public class Server {
                 : root.equals(program) ? "the program folder" : com.simweaver.common.config.SimwPaths.SITE_VARIABLE;
         boolean healthCommand = fromArgs.getBoolean("health", false);
         boolean initCommand = fromArgs.getBoolean("init", false);
+        // 0.14.7: --check reads the site as it is (it makes nothing, also not a missing etc)
+        boolean checkCommand = fromArgs.isSet("check");
 
         // a new site (or a fresh unzip) gets its etc from the program's etc.dist; an existing etc is never touched
         List<String> siteNotes = new java.util.ArrayList<>();
-        if (!healthCommand) {
+        if (!healthCommand && !checkCommand) {
             String argEtc = fromArgs.getString("etcdir", "").trim();
             String problem = seed(program, argEtc.isEmpty() ? root.resolve("etc") : root.resolve(argEtc), siteNotes);
             if (problem != null) {
@@ -276,7 +278,7 @@ public class Server {
         // configuration folder, there or on the command line) that folder's server.root.settings on top, then
         // the command line
         SimwProperties cfg = readSettings(program, root, args);
-        if (!healthCommand && com.simweaver.common.config.SimwPaths.isMoved()) {
+        if (!healthCommand && !checkCommand && com.simweaver.common.config.SimwPaths.isMoved()) {
             String problem = seed(program, com.simweaver.common.config.SimwPaths.etc(), siteNotes);
             if (problem != null) {
                 System.err.println("SimWeaver Junction cannot start: " + problem);
@@ -287,6 +289,17 @@ public class Server {
         // 0.14.5: run.sh --health asks a running server whether it answers, and stops
         if (healthCommand) {
             System.exit(health(cfg, System.out));
+        }
+
+        // 0.14.7: run.sh --setup, the setup wizard (the site's etc is made first, as for a start)
+        if (fromArgs.isSet("setup")) {
+            System.exit(com.simweaver.rift.admin.SetupCommand.run(new com.simweaver.rift.admin.Site(program, root, rootSource, cfg, args), fromArgs));
+        }
+
+        // 0.14.7: run.sh --check checks the configuration, prints a report and stops (exit 0 / 1 / 2)
+        if (checkCommand) {
+            System.exit(com.simweaver.rift.admin.CheckCommand.run(new com.simweaver.rift.admin.Site(program, root, rootSource, cfg, args),
+                    fromArgs, System.out, System.err));
         }
 
         // 0.11.0: run.sh --new-token=<name> makes an API token and stops (the server does not start)

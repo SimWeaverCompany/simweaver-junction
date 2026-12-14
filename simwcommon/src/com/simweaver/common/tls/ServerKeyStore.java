@@ -278,7 +278,10 @@ public final class ServerKeyStore {
     private static final String OID_O = "2.5.4.10";
 
     static X509Certificate certificate(KeyPair kp, String cn, List<String> names) throws GeneralSecurityException, IOException {
-        byte[] sigAlg = Der.sequence(Der.oid(OID_ECDSA_SHA256));
+        // 0.14.7: RSA keys too (for tests and for the setup wizard's own certificates)
+        boolean rsa = "RSA".equals(kp.getPrivate().getAlgorithm());
+        byte[] sigAlg = rsa ? Der.sequence(Der.oid("1.2.840.113549.1.1.11"), Der.tlv(Der.NULL, new byte[0]))
+                : Der.sequence(Der.oid(OID_ECDSA_SHA256));
         byte[] name = Der.sequence(
                 Der.set(Der.sequence(Der.oid(OID_O), Der.utf8("SimWeaver"))),
                 Der.set(Der.sequence(Der.oid(OID_CN), Der.utf8(cn.length() > 64 ? cn.substring(0, 64) : cn))));
@@ -302,7 +305,8 @@ public final class ServerKeyStore {
         byte[] keyId = java.util.Arrays.copyOf(MessageDigest.getInstance("SHA-1").digest(spki), 20);
         byte[] extensions = Der.sequence(
                 extension("2.5.29.19", true, Der.sequence()),                                  // basicConstraints: not a CA
-                extension("2.5.29.15", true, Der.tlv(Der.BIT_STRING, new byte[] {7, (byte) 0x80})), // keyUsage: digitalSignature
+                extension("2.5.29.15", true, rsa ? Der.tlv(Der.BIT_STRING, new byte[] {5, (byte) 0xa0}) // keyUsage: + keyEncipherment
+                        : Der.tlv(Der.BIT_STRING, new byte[] {7, (byte) 0x80})),                     // keyUsage: digitalSignature
                 extension("2.5.29.37", false, Der.sequence(Der.oid("1.3.6.1.5.5.7.3.1"))),     // extKeyUsage: serverAuth
                 extension("2.5.29.14", false, Der.octets(keyId)),                              // subjectKeyIdentifier
                 extension("2.5.29.17", false, Der.sequence(san.toArray(new byte[0][]))));      // subjectAltName
@@ -315,7 +319,7 @@ public final class ServerKeyStore {
                 name,
                 spki,
                 Der.context(3, true, extensions));
-        Signature sig = Signature.getInstance("SHA256withECDSA");
+        Signature sig = Signature.getInstance(rsa ? "SHA256withRSA" : "SHA256withECDSA");
         sig.initSign(kp.getPrivate());
         sig.update(tbs);
         byte[] der = Der.sequence(tbs, sigAlg, Der.bits(sig.sign()));

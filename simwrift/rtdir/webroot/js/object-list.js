@@ -243,6 +243,9 @@
 			type: 'button', title: 'Filter on ' + o.classnameq,
 			on: { click: function (e) { e.stopPropagation(); if (self.opts.onClassClick) { self.opts.onClassClick(o.classnameq); } } }
 		}, o.classname));
+		// 0.14.8: heading and speed at the last update (objects with an RPR Spatial)
+		var motion = Rift.kinematics ? Rift.kinematics.rowChip(o) : null;
+		if (motion) { head.appendChild(motion); }
 		var attrs = el('span.obj-attrs');
 		(o.attributes || []).forEach(function (a) {
 			attrs.appendChild(el('span.oa', { title: a.name + ' (' + a.datatype + ')' }, [
@@ -331,6 +334,7 @@
 		var openPaths = vv.openPathsIn(body);
 		var showRaw = new Set();
 		Array.prototype.forEach.call(body.querySelectorAll('.at-row.raw-open'), function (r) { showRaw.add(r.getAttribute('data-name')); });
+		var kin = body._kin || null;     // 0.14.8: the kinematics strip survives a re-render (its needles keep moving)
 		ui.clear(body);
 
 		body.appendChild(el('div.obj-meta', null, [
@@ -351,6 +355,14 @@
 		]));
 		if (o.state === 'removed') {
 			body.appendChild(el('div.obj-removed', { text: 'Removed from the federation' + (o.removed ? ' at ' + Rift.ui.zulu(o.removed) : '') + '.' }));
+		}
+
+		if (Rift.KinematicsStrip && Rift.KinematicsStrip.applies(o)) {
+			if (!kin) { kin = new Rift.KinematicsStrip(); body._kin = kin; }
+			body.appendChild(kin.el);
+			kin.update(o);
+		} else if (kin) {
+			body._kin = null;
 		}
 
 		var table = el('div.at-table', { role: 'table', 'aria-label': 'Attributes' });
@@ -677,6 +689,8 @@
 			if (!body || !f) { return; }
 			var table = body.querySelector('.at-table');
 			if (!changedNames || !table) { self.fillBody(id, body); return; }
+			if (!body._kin && Rift.KinematicsStrip && Rift.KinematicsStrip.applies(f)) { self.fillBody(id, body); return; }
+			if (body._kin) { body._kin.update(f); }
 			changedNames.forEach(function (n) {
 				var a = (f.attributes || []).filter(function (x) { return x.name === n; })[0];
 				if (!a) { return; }

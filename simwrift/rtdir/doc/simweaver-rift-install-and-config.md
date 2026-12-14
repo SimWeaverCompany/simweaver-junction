@@ -29,8 +29,8 @@ folder), unless they say otherwise (1, *The program folder and the site folder*)
 For a quick look at a federation or an exercise, or to bridge HLA and DIS from a console:
 
 ```
-unzip simweaver-junction-0.14.5.zip
-cd simweaver-junction-0.14.5
+unzip simweaver-junction-0.14.8.zip
+cd simweaver-junction-0.14.8
 ./run.sh            (Windows: run.bat; macOS: run.command)
 ```
 
@@ -55,7 +55,7 @@ The unpacked zip is the **program folder**: what a release delivers and an updat
 server never writes into it, except in the quick start, where the program folder is also the site.
 
 ```
-simweaver-junction-0.14.5/        the program folder
+simweaver-junction-0.14.8/        the program folder
 ├── run.sh, run.bat, run.command  start scripts: Linux, Windows, macOS
 ├── lib/simweaverrift.jar
 ├── webroot/                      the web pages
@@ -103,13 +103,80 @@ start-up lines say which: `Site: /var/lib/simweaver-junction (root)`.
   is in use by another server (pid 4711)*. Several servers on one machine each need a site (and a
   port) of their own; they can share one program folder.
 
-Three commands do their job and stop, without starting the server:
+Five commands do their job and stop, without starting the server:
 
 | Command | What |
 |---|---|
 | `./run.sh --root=<site> --init` | Makes the site: `etc/`, the HTTPS key and `logs/`, and says what it made (or found). For a service, before its first start, to edit the settings first |
+| `./run.sh --root=<site> --setup` | The setup wizard (0.14.7, below): server settings, HTTPS certificates, API tokens and datasource configurations, step by step |
+| `./run.sh --root=<site> --check` | Checks the configuration (0.14.7, below) and prints what it found. Exit status 0 (fine), 1 (warnings), 2 (errors) |
 | `./run.sh --root=<site> --health` | Asks the running server whether it answers (HTTPS, on the port in the site's settings). Exit status 0 when it does, 1 when not: for monitoring and container health checks |
 | `./run.sh --root=<site> --new-token=<name>` | Makes an API token (2.9) |
+
+### The setup wizard and the configuration check (0.14.7)
+
+**The check** reads the site's configuration as the server would and says what is wrong, where, and
+what to do:
+
+```
+./run.sh --root=/var/lib/simweaver-junction --check
+...
+Server settings
+  WARN  SET-001  etc/server.root.settings:14
+        webserver.prot is not a known setting (did you mean webserver.port?)
+        -> Correct the name, or remove the line
+HTTPS
+  ok    etc/tls/server.p12: the server's own certificate, valid until 2031-12-10, SHA-256 3F:A2:...
+...
+Summary: 1 warning, 2 notes
+```
+
+- It looks at the folders (can the server write them, files that hide delivered ones, files not read
+  because of their names), every key of `etc/server.root.settings`, the gateway and kit files and the
+  datasource configurations (unknown keys with the nearest known one, older names, values a setting
+  does not take), the HTTPS key store (password, expiry, the names of `webserver.tls.san`, a CA's
+  chain), API authentication and its tokens, files with secrets that other accounts can read, syslog,
+  SISO-REF-010, the maps, the RTI libraries the configurations need, the FOMs (each is read), the
+  gateways as the Junction page judges them (and those that start with the server but cannot), and
+  the J2J member list and key. Section 4 lists every finding code.
+- It only reads: it makes nothing (not even a missing `etc/`) and connects to nothing. With `--probe`
+  it also tries to open the ports the server would listen on and resolves the J2J members' names.
+- It reads the files as they are now. A running server uses what it read when it started (server
+  settings, the key store): the check says when such a file changed since then.
+- `--check=server,junctions,datasources,j2j` checks those parts only; `--json` prints the report as
+  JSON (`summary` and `findings` with `severity`, `code`, `file`, `line`, `text`, `fix`) for monitoring;
+  `--strict` makes warnings exit with 2; `--plain` leaves out the colour.
+- Run it as the server's account, like `--new-token`, so it sees what the server sees.
+
+**The wizard** asks, shows what it will change, and writes only when you say yes:
+
+```
+./run.sh --root=/var/lib/simweaver-junction --setup        (Windows: run.bat ...)
+```
+
+- The main menu shows the site, whether a server runs on it, and the check's summary. Its parts:
+  *Server settings* (the web port; HTTPS: a new key of the server's own with more names, or a
+  certificate of your own from a PKCS12 / JKS file or from **PEM files** as CAs deliver them, turned
+  into `etc/tls/server.p12` without OpenSSL; logs and syslog; API authentication, its first token and
+  MCP; Junction and Infra; maps; and every other setting, with help), *Check the configuration*,
+  *Rift datasources* (new from a delivered sample or from scratch, edit, turn off and on, remove) and
+  *API tokens* (new, revoke, authentication on and off). Gateways and J2J follow in a later release:
+  until then the Config Assistant page and the J2J page, and the check already checks them.
+  `--setup=server`, `=check`, `=datasources` or `=tokens` goes straight to one part.
+- In every question: Enter keeps the value in brackets, `?` shows the setting's help (its default and
+  the guide's section), `<` goes back, `-` returns to the default (the line is removed), `q` leaves the
+  part without writing.
+- Before writing, it shows every change (old and new lines; passwords as `********`). It changes only
+  the lines it has to: comments, blank lines and the order stay. Files with a password, the key store
+  and the token file are made readable by the server's account only.
+- Every file it changes, renames or removes is copied first to `etc/.backup/<date-time>/`; the last
+  20 are kept. *Undo the last change* puts them back.
+- After writing, it checks what it changed. Datasource configurations and gateway files are read
+  again by a running server; server settings and the key store are used at the next start, and the
+  wizard says how to restart.
+- Run it as the server's account (`sudo -u simweaver /opt/simweaver/junction/run.sh --root=... --setup`);
+  it warns when the site belongs to another account. It reads its answers line by line, so it also
+  works in an IDE's console; passwords are not shown when it runs in a terminal.
 
 ### The RTI library
 
@@ -158,8 +225,8 @@ hidden.
 
     ```sh
     sudo mkdir -p /opt/simweaver
-    sudo unzip simweaver-junction-0.14.5.zip -d /opt/simweaver
-    sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.5 /opt/simweaver/junction
+    sudo unzip simweaver-junction-0.14.8.zip -d /opt/simweaver
+    sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.8 /opt/simweaver/junction
     ```
 
 2. Create the service user:
@@ -198,6 +265,8 @@ hidden.
   (as the user, so the server can still read and write its files).
 - API tokens (2.9), as the user:
   `sudo -u simweaver /opt/simweaver/junction/run.sh --root=/var/lib/simweaver-junction --new-token=<name>`.
+- The setup wizard and the check (1), as the user:
+  `sudo -u simweaver /opt/simweaver/junction/run.sh --root=/var/lib/simweaver-junction --setup` (or `--check`).
 - An RTI that writes files of its own outside the site needs that folder added to
   `ReadWritePaths=` in the service file.
 - J2J's last resort on port 443 (2.8) needs the two `CAP_NET_BIND_SERVICE` lines of the service
@@ -226,7 +295,7 @@ the site on the volume `/var/lib/simweaver-junction`. The server runs as the use
 Build it from the program folder (the build context is that folder, not `deploy/docker`):
 
 ```sh
-docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.5 .
+docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.8 .
 ```
 
 The RTI is not in the image. Mount its installation at `/opt/rti`:
@@ -235,7 +304,7 @@ The RTI is not in the image. Mount its installation at `/opt/rti`:
 docker run -d --name simweaver-junction --network host \
     -v junction-site:/var/lib/simweaver-junction \
     -v /opt/anrti:/opt/rti:ro \
-    simweaver-junction:0.14.5
+    simweaver-junction:0.14.8
 ```
 
 Or with Docker Compose, which does the same from `deploy/docker/compose.yaml` (uncomment the RTI
@@ -261,6 +330,8 @@ docker compose -f deploy/docker/compose.yaml up -d --build
 - **Health:** the image's health check runs `--health`; `docker ps` shows *healthy* once the server
   answers.
 - API tokens (2.9): `docker exec simweaver-junction /bin/sh /opt/simweaver/junction/run.sh --new-token=<name>`
+- The setup wizard (1): `docker exec -it simweaver-junction /bin/sh /opt/simweaver/junction/run.sh --setup`;
+  the check: `docker exec simweaver-junction /bin/sh /opt/simweaver/junction/run.sh --check`.
   (the site is the container's `JUNCTION_SITE`).
 - `docker logs -f simweaver-junction` follows its console output; `docker stop simweaver-junction`
   stops it (it has 10 s unless you give `--stop-timeout 30`; Compose gives it 30 s).
@@ -307,6 +378,8 @@ prompt run **as administrator**, in the program folder:
   `<site>\logs\service`.
 - API tokens (2.9): `run.bat --root="%ProgramData%\SimWeaver\Junction" --new-token=<name>`, as
   administrator.
+- The setup wizard and the check (1): `run.bat --root="%ProgramData%\SimWeaver\Junction" --setup` (or
+  `--check`), as administrator.
 - It runs as *LocalSystem* unless you choose an account (in the XML, or in **Services**,
   *Properties*, *Log On*). That account needs to read the program folder and to write the site
   folder: make the folder and give the account *Modify* on it.
@@ -365,7 +438,7 @@ site unless `--root=` or `JUNCTION_SITE` names another, e.g. `./run.command --ro
 When the server is ready, its output shows:
 
 ```
-Program:       /opt/simweaver/simweaver-junction-0.14.5
+Program:       /opt/simweaver/simweaver-junction-0.14.8
 Site:          /var/lib/simweaver-junction (root)
 Config folder: /var/lib/simweaver-junction/etc
 Log directory: /var/lib/simweaver-junction/logs
@@ -383,7 +456,7 @@ the same from a script.
 
 **A site of its own** (a service, Docker, `--root=`): unpack the new release next to the old one
 and start the server from it with the same site. On Linux, move the link
-(`sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.6 /opt/simweaver/junction`) and restart the
+(`sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.8 /opt/simweaver/junction`) and restart the
 service; in Docker, build the new image and start it on the same volume; on Windows, stop the
 service, replace the program folder's contents (keep `simweaver-junction.exe` and its `.xml`) and
 start it. The site is not touched: the new release's FOM modules, SISO-REF-010, RPR table and web
@@ -505,9 +578,49 @@ default, `junctions` in the configuration folder.
 the names in `webserver.tls.san`. The file is readable by the server's account only. The start-up
 line `HTTPS:` shows the certificate's SHA-256 fingerprint: compare it with what a browser shows
 before trusting it. The key is never replaced: delete the file and restart to make a new one (after
-adding a name to `webserver.tls.san`, say). To use a certificate from your own CA, put it in a
-PKCS12 file and name it in `webserver.keystore.path` and `webserver.keystore.pwd`;
-`keystore-gen-line.txt` in the program folder has the commands.
+adding a name to `webserver.tls.san`, say).
+
+**Your own certificate** (e.g. from your organisation's CA). The server makes a key only when the
+file `webserver.keystore.path` names does not exist; a file that exists is used as it is and never
+replaced.
+
+The quickest way (0.14.7): `./run.sh --root=<site> --setup=server`, *HTTPS*, *a certificate of your
+own from PEM files* (or *from a PKCS12 or JKS file*). It takes the files as the CA delivered them
+(the certificate, an unencrypted private key, the chain; RSA or EC), shows what it found, makes
+`etc/tls/server.p12` with a password of its own, sets both settings and keeps the old key in the
+backup; no OpenSSL needed. Restart afterwards. By hand:
+
+1. Put the certificate, its private key and the CA's intermediate certificates in a PKCS12 file,
+   e.g. with OpenSSL:
+
+   ```sh
+   openssl pkcs12 -export -in server.crt -inkey server.key -certfile ca-chain.crt -name server -out server.p12
+   ```
+
+   - Include the intermediate certificates (`-certfile`), or browsers that lack them do not trust
+     the server.
+   - The private key must have the same password as the file: the server opens both with
+     `webserver.keystore.pwd`.
+   - Any alias works; the server takes the key in the file. A JKS key store works too, whatever the
+     file is called.
+2. Put it in the site, e.g. `etc/tls/server.p12`, readable by the server's account (the user
+   `simweaver` of the systemd service, the user 10001 in Docker) and by nobody else.
+3. Set in `etc/server.root.settings`:
+
+   ```properties
+   webserver.keystore.path=etc/tls/server.p12
+   webserver.keystore.pwd=<its password>
+   ```
+
+   The path is relative to the site folder, or absolute.
+4. Restart, and check the start-up line: `HTTPS: etc/tls/server.p12, SHA-256 …` shows your
+   certificate's fingerprint. If it says *made now*, the file was not where the setting points, and
+   the server made a self-signed key there instead: correct the path, delete that file, restart.
+
+To replace the server's own key with yours, overwrite `etc/tls/server.p12` with your file and set
+`webserver.keystore.pwd`. A new certificate later: replace the file and restart. J2J's last resort on
+port 443 (2.8) uses the same key store unless `j2j.fallback.keystore` names another.
+`keystore-gen-line.txt` in the program folder repeats these commands.
 
 ### 2.2 Datasource configurations: `etc/datasources/`
 
@@ -533,9 +646,33 @@ datasource.standard = IEEE1516-2010
 
 - `datasource.standard` must be `IEEE1516-2010` (HLA Evolved) or `IEEE1516-2025` (HLA 4), or
   `DIS6` / `DIS7` (DIS 6 / DIS 7), or `CDIS` (C-DIS, Compressed DIS, SISO-STD-023-2024).
-- Files without these two settings are skipped, with no message.
+- Files without these two settings are skipped by the server, with no message; the configuration
+  check (`--check`, 1) lists them.
+- Files laid aside by their name are not read (0.14.7): ending with `.off`, `.bak`, `.orig`, `.old`,
+  `.disabled` or `~`, or starting with `.`. Rename a file to `x.datasource.settings.off` to turn it
+  off (the wizard does this).
 - The other settings, such as the RTI connection, federation and FOM files, are shown in the
-  samples.
+  samples and in the table below.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `datasource.name` | | The configuration's name (required) |
+| `datasource.standard` | | `IEEE1516-2010`, `IEEE1516-2025`, `DIS6`, `DIS7` or `CDIS` (required) |
+| `datasource.hla.lsd` | `""` | HLA: the LSD choices, `;`-separated, the first is the default (*LSD choices* below) |
+| `datasource.hla.federation` | | HLA: the default federation |
+| `datasource.hla.foms` | | HLA: FOM modules, `;`-separated, or `dynamic` (*FOM from the federation* below). DIS: the RPR FOM the PDUs are mapped to |
+| `datasource.hla.customfomrootdir` | the site's `etc/fom`, then the program's `fom` | A FOM folder of your own instead, relative to the site |
+| `datasource.hla.customfederatetype` | `SimwRift` | HLA: the federate type |
+| `datasource.hla.fddtimeoutseconds` | `15` | HLA, `dynamic`: how long to wait for the federation's FDD |
+| `datasource.hla.reconnectondisconnect` / `reconnectintervalseconds` | `true` / `5` | HLA: join again when the RTI connection is lost, and how often to try |
+| `datasource.dis.interface` | all | DIS: address, interface name, or a multicast group such as `239.1.2.3@eth0` |
+| `datasource.dis.port` | `3000` | DIS: the UDP port |
+| `datasource.dis.exid` | `1` | DIS: the default exercise; `0`: every exercise |
+| `datasource.dis.entitytimeoutsecs` | `13` | DIS: an entity not heard from this long is removed |
+| `datasource.cdis.timeoutmultiplier` | `2.4` | C-DIS: an object is forgotten after this × its heartbeat |
+| `datasource.cdis.heartbeat.entitystate` / `.emission` / `.designator` / `.transmitter` / `.iff` | `5` / `10` / `5` / `2` / `10` | C-DIS: the heartbeats agreed in the federation, seconds |
+| `datasource.comms.samplerate` / `pcmbyteorder` | `16000` / `little` | HLA Comms audio (*HLA Comms audio* below) |
+
 - FOM files named in `datasource.hla.foms` are looked for in the site's `etc/fom/<standard>/`
   first, then in the program folder's `fom/<standard>/` (0.14.5; `<standard>` is `ieee1516-2010` or
   `ieee1516-2025`). `datasource.hla.customfomrootdir` names one folder of your own instead, relative
@@ -1098,6 +1235,85 @@ J2J (2.8) links are encrypted and authenticated with the network key (AES-256-GC
 MCP (2.11) is off by default and only reads. With it on, an assistant holding a token can read everything the Web UI shows; text from the simulation (names, markings, chat) reaches the assistant's model and could try to steer it, so the tools describe such text as data, and none of them can change anything.
 
 Syslog over UDP or TCP is not encrypted, and UDP messages can be lost without notice. Use `syslog.protocol=tls` when the log crosses networks you do not trust (2.7). The `by=` of an event is the client's address as the server sees it: without API authentication it says *from where*, not *who*; with it, also which token.
+
+## 4. Configuration check codes (0.14.7)
+
+Each finding of `--check` (1) has a code that stays the same in later releases, for monitoring rules
+and searches. An *error* means the server, or a part of it, will not work; a *warning*, that it works
+but probably not as meant or not safely; a *note*, something worth knowing. `--check` exits with 2
+when there are errors, 1 when there are warnings (2 with `--strict`), else 0.
+
+| Code | Severity | Meaning | What to do |
+|---|---|---|---|
+| FLD-001 | error | The site folder cannot be written: the server cannot keep its lock, logs and key there | Run the server as the owner of the site folder, or give that account write access |
+| FLD-002 | note | The configuration folder does not exist yet: the first start (or --init) makes it from etc.dist |  |
+| FLD-003 | warning | Settings read only at start were changed after the running server started | Restart the server to use them |
+| FLD-004 | warning | Little free disk space for the site (logs, map tiles) | Free some space |
+| FLD-005 | note | Files in the site hide delivered ones with the same name (FOMs, SISO-REF-010, the RPR table) | Delete the copies that are the same as the delivered files, so updates reach the site |
+| FLD-006 | warning | A file in a configuration folder is not read: its name does not end as the server expects | Rename it (e.g. x.junction.settings), or remove it |
+| FLD-007 | error | The log folder cannot be made or written: the log goes to the console only | Check logdir and the folder's permissions |
+| FLD-008 | note | etcdir names another configuration folder than the site's etc |  |
+| SET-001 | warning | A setting the server does not know (often a typing mistake): it has no effect | Correct the name, or remove the line |
+| SET-002 | note | A setting written with an older name: still read | Use the current name |
+| SET-003 | warning | A value the setting does not take: the server uses the default instead | Correct the value |
+| SET-004 | warning | A setting that works only on the command line is in a settings file: it has no effect there | Remove the line; give it on the command line |
+| SET-005 | error | Two settings use the same port: one of the listeners cannot open | Give each its own port |
+| SET-006 | warning | A port is in use by another program (found with --probe) | Stop that program, or choose another port |
+| SET-007 | note | A setting that has no effect as the others are set |  |
+| SET-008 | note | A port below 1024 needs the right to bind it on Linux (not root) | Give java CAP_NET_BIND_SERVICE (the systemd unit has the lines), or use a port from 1024 |
+| TLS-001 | error | The HTTPS key store cannot be opened: the web server does not start | Check webserver.keystore.path and webserver.keystore.pwd |
+| TLS-002 | error | The key store holds no private key | Use a key store with the server's key and certificate |
+| TLS-003 | error | The HTTPS certificate has expired: browsers refuse the server | Renew it; for the server's own key: delete the file and restart |
+| TLS-004 | warning | The HTTPS certificate expires within 30 days | Renew it in time |
+| TLS-005 | warning | The HTTPS certificate is not valid yet (or the clock is wrong) | Check the computer's clock |
+| TLS-006 | warning | A name in webserver.tls.san is not in the certificate (the key was made before the setting changed) | Delete the key store file and restart: the server makes a new key with the names |
+| TLS-007 | warning | A CA certificate without its intermediate certificates: browsers that lack them do not trust the server | Make the key store with the CA's chain (--setup can import PEM files) |
+| TLS-008 | warning | A weak key (RSA under 2048 bits) | Make a new key |
+| TLS-009 | note | There is no HTTPS key store yet: the first start (or --init) makes one |  |
+| TLS-010 | warning | An entry of webserver.tls.san is neither a host name nor an address: it is left out | Correct it |
+| RTI-001 | warning | HLA is configured, but the RTI library for that HLA version is not on the class path (RTI_JAR) | Set RTI_JAR to the RTI's jar (start script, /etc/default/simweaver-junction, the service file) |
+| RTI-002 | error | An endpoint's own RTI library (endpoint.hla.rtijar) cannot be found or loaded | Correct the path |
+| FOM-001 | error | A FOM cannot be read: a module is missing, is not a FOM, or the modules contradict each other | Correct the module names or files |
+| JNC-001 | warning | The Junction configuration folder does not exist: no gateways | Copy the samples from the program's etc.dist/junctions, or set up a gateway with --setup |
+| JNC-002 | error | A file of the Junction folder cannot be read |  |
+| JNC-003 | error | A gateway configuration has errors: it cannot be started |  |
+| JNC-004 | warning | A gateway configuration has a warning (as the Junction page shows it) |  |
+| JNC-005 | warning | A setting Junction does not know in a gateway or kit file: it has no effect | Correct the name, or remove the line |
+| JNC-006 | note | A gateway or kit setting with an older name: still read | Use the current name |
+| JNC-007 | warning | A value a gateway or kit setting does not take | Correct the value |
+| JNC-008 | error | A gateway with junction.autostart=true cannot start: it has errors or variables without defaults |  |
+| JNC-009 | warning | Gateways started together use the same target: traffic may be doubled or loop |  |
+| JNC-010 | note | Kits that no gateway uses |  |
+| JNC-011 | note | Samples of this release that are not in the site's Junction folder | See the program's junctions.dist |
+| JNC-012 | note | Junction is off (junction.enabled=false) |  |
+| DSC-001 | warning | The datasource folder does not exist: no datasource configurations | Copy the samples from the program's etc.dist/datasources, or set one up with --setup |
+| DSC-002 | warning | A file of the datasource folder is skipped by the server: no datasource.name or no valid datasource.standard |  |
+| DSC-003 | warning | A setting a datasource configuration does not know: it has no effect | Correct the name, or remove the line |
+| DSC-004 | warning | A value a datasource setting does not take | Correct the value |
+| DSC-005 | warning | Two datasource configurations have the same name: the page cannot tell them apart | Rename one |
+| DSC-006 | warning | A DIS interface that this computer does not have | Correct the interface or address |
+| DSC-007 | note | A datasource setting with an older name: still read | Use the current name |
+| J2J-001 | error | The J2J configuration has a problem: J2J does not start |  |
+| J2J-002 | warning | An address of this server's own member entry is not an address of this computer | Correct member.&lt;id&gt;.addresses of this server, or j2j.node.id |
+| J2J-003 | warning | A member's host name cannot be resolved (found with --probe) | Check the name or DNS |
+| J2J-004 | note | J2J settings are set, but there is no member list: J2J is off |  |
+| SEC-001 | warning | API authentication is off: anyone who reaches the web server's port can start and stop datasources and gateways | Turn it on (api.auth.enabled=true, a token with --new-token), or limit access to the port |
+| SEC-002 | warning | MCP answers other computers without authentication | Turn API authentication on, or mcp.allowremotewithoutauth off |
+| SEC-003 | warning | A secret file can be read by other accounts | Make it readable by the server's account only (chmod 600) |
+| SEC-004 | warning | Lines of the token file are ignored | Correct or remove them |
+| SEC-005 | note | Expired API tokens are still in the token file | Remove their lines |
+| SEC-006 | note | A certificate of your own is kept with the default key store password | Choose another password |
+| SEC-007 | note | The log goes to another computer unencrypted (syslog over UDP or TCP) | Use syslog.protocol=tls across networks you do not trust |
+| SEC-008 | warning | API authentication is on, but there is no valid token: nobody can use the API or sign in | Make one with --new-token=&lt;name&gt; (or --setup) |
+| LOG-001 | warning | A syslog setting is wrong: syslog stays off | Correct it |
+| LOG-002 | warning | The syslog trust store cannot be found | Correct syslog.tls.truststore |
+| LOG-003 | warning | SISO-REF-010 cannot be found or read: entity types are shown as numbers | Correct enumerations.siso.file |
+| MAP-001 | warning | A map file named in the settings cannot be found | Correct map.file / map.files |
+| MAP-002 | warning | map.default names no map that was found | Use the id (file name without extension) of a map |
+| MAP-003 | note | No background maps: the map shows a grid | Put maps in maps/raster (install guide 2.4) |
+| MAP-004 | warning | An overlay named in map.overlays cannot be found | Correct map.overlays |
+| MAP-005 | warning | map.dir or map.overlays.dir names a folder that does not exist | Correct it, or remove the line |
+| CHK-001 | error | A part of the check failed (a fault in the check, not in the configuration) | Report it, with the message |
 
 ---
 

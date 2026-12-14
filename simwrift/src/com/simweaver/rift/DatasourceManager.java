@@ -108,6 +108,8 @@ public class DatasourceManager implements DataSourceCallbackSink {
             List<File> files = stream
                     .filter(Files::isRegularFile) // Excludes directories, symlinks, etc.
                     .filter(Files::isReadable)    // Checks if the file is readable
+                    // 0.14.7: not files laid aside (x.off, x.bak, x~, .x): the setup wizard turns a configuration off with .off
+                    .filter(p -> !com.simweaver.common.config.SiteFolders.isLaidAside(p.getFileName().toString()))
                     .map(Path::toFile)            // Converts Path to java.io.File object
                     .collect(Collectors.toList());
 

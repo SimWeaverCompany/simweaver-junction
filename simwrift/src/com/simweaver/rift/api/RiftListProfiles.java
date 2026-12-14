@@ -35,7 +35,7 @@ public final class RiftListProfiles {
 
     /**
      * Defaults for RPR-FOM v2/v3 (and NETN, which extends RPR classes). The label comes from
-     * Marking (see {@link RiftJson#labelOf}), so Marking is not repeated in the list.
+     * the NETN Callsign or the Marking (see {@link RiftJson#labelOf}), so they are not repeated in the list.
      */
     public static RiftListProfiles rprDefaults() {
         return builder()
