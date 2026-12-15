@@ -41,7 +41,15 @@ public final class TalkRouter implements Router {
      * @param gatewayId the gateway id
      */
     public TalkRouter(RouterConfig cfg, String gatewayId) {
-        this.bridge = new TalkBridge(cfg, gatewayId);
+        this(cfg, gatewayId, null);
+    }
+
+    /**
+     * @param jitter endpoint id to the audio jitter buffer's maximum in ms (0 = off; 0.14.9); null:
+     *               from the settings
+     */
+    public TalkRouter(RouterConfig cfg, String gatewayId, Map<String, Integer> jitter) {
+        this.bridge = new TalkBridge(cfg, gatewayId, jitter);
         this.inner = new IemRouter(cfg, gatewayId, ConversionRules.Provider.NONE, filter(cfg), bridge);
     }
 
@@ -86,6 +94,7 @@ public final class TalkRouter implements Router {
     @Override
     public void stop() {
         inner.stop();
+        bridge.stopJitter();
     }
 
     @Override

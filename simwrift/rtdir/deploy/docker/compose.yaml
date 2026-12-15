@@ -10,7 +10,7 @@ name: simweaver-junction
 
 services:
   junction:
-    image: simweaver-junction:0.14.8
+    image: simweaver-junction:0.14.9
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile

@@ -47,6 +47,8 @@ public final class Gateway implements Json.Writable {
     private final GatewayConfig cfg;
     private final Map<String, String> targets;
     private final Map<String, String> lsds;
+    /** 0.14.9: endpoint id to the audio jitter buffer's maximum given at the start (HLA Comms routers). */
+    private volatile Map<String, Integer> jitter = Collections.emptyMap();
     private final File runtimeDir;
     private final ConversionRules.Provider rules;
     private final String created = new SimwTimeStamp().toString();
@@ -144,6 +146,24 @@ public final class Gateway implements Json.Writable {
         return inspectDatasources;
     }
 
+    /**
+     * Sets the audio jitter buffer's maximum per endpoint for this run (0.14.9; HLA Comms routers),
+     * before {@code start}. Endpoints not named keep the configured value.
+     *
+     * @param ms endpoint id to milliseconds (0 = off), or null
+     * @return this
+     */
+    public Gateway withCommsJitter(Map<String, Integer> ms) {
+        this.jitter = Collections.unmodifiableMap(new LinkedHashMap<String, Integer>(ms == null
+                ? Collections.<String, Integer>emptyMap() : ms));
+        return this;
+    }
+
+    /** @return the audio jitter buffer's maximum per endpoint as used (empty unless an HLA Comms router) */
+    public Map<String, Integer> effectiveCommsJitter() {
+        return cfg.commsJitter(jitter);
+    }
+
     /** @return the LSD of each HLA endpoint, as it will be / was used ("" = the RTI's default) */
     public Map<String, String> effectiveLsds() {
         Map<String, String> m = new LinkedHashMap<String, String>();
@@ -230,7 +250,7 @@ public final class Gateway implements Json.Writable {
         Router r;
         switch (cfg.getRouter().getKind()) {
             case COMMS:
-                r = new TalkRouter(cfg.getRouter(), runtimeName());
+                r = new TalkRouter(cfg.getRouter(), runtimeName(), effectiveCommsJitter());
                 break;
             case PDU:
                 r = new PduRelayRouter(cfg.getRouter(), runtimeName());
@@ -401,6 +421,12 @@ public final class Gateway implements Json.Writable {
                 j.put("fom", ((HlaEndpoint) e).fomSource());
                 j.put("dynamicfom", e.config().isDynamicFom());
                 j.putIfNotNull("fomnotice", ((HlaEndpoint) e).fomNotice());
+            }
+            Integer jms = effectiveCommsJitter().get(e.id());
+            if (jms != null) {
+                j.put("commsjitterms", jms);                       // 0.14.9
+                j.put("commsjitteroverridden", jitter.containsKey(e.id())
+                        && !jms.equals(cfg.commsJitter(null).get(e.id())));
             }
             if (e instanceof com.simweaver.junction.endpoint.dis.DisEndpoint) {
                 // 0.9.18: DIS diagnostics, with the C-DIS settings and counters of a C-DIS endpoint

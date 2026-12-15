@@ -2,9 +2,13 @@ package com.simweaver.common.hla.session;
 
 import com.simweaver.common.iem.HlaVersion;
 import com.simweaver.common.iem.IemException;
+import com.simweaver.common.iem.IemOptions;
 import com.simweaver.common.iem.InformationExchangeModel;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -35,7 +39,33 @@ public final class DynamicFom {
     /** The setting value that asks for it: {@code endpoint.hla.foms=dynamic}, {@code datasource.hla.foms=dynamic}. */
     public static final String SETTING = "dynamic";
 
+    /** 0.14.9: where an FDD that cannot be read as a FOM is saved (the server's log folder); null: not saved. */
+    private static volatile Path failedFddFolder;
+
     private DynamicFom() {
+    }
+
+    /**
+     * 0.14.9: saves an FDD that cannot be read as a FOM in this folder, as {@code fdd-<who>.xml}
+     * (replaced at the next failure of the same datasource or endpoint), so that the line numbers in
+     * the errors can be looked up. The server sets its log folder; null turns it off.
+     */
+    public static void setFailedFddFolder(Path folder) {
+        failedFddFolder = folder;
+    }
+
+    /** @return the folder set by {@link #setFailedFddFolder}, or null */
+    public static Path getFailedFddFolder() {
+        return failedFddFolder;
+    }
+
+    /**
+     * The model options for an FDD the RTI returned: as for FOM files, but a class that appears more
+     * than once in the FDD is combined (some RTIs list a class once per module that contributed to
+     * it; the RTI has already accepted the definitions).
+     */
+    public static IemOptions options() {
+        return new IemOptions().setMergeRepeatedClasses(true);
     }
 
     /** @return true for the setting value {@code dynamic} (any case, alone) */
@@ -138,6 +168,50 @@ public final class DynamicFom {
      * @throws IemException when the FDD cannot be read as a FOM
      */
     public static InformationExchangeModel toModel(String fdd, boolean hla4) throws IemException {
+        return toModel(fdd, hla4, null);
+    }
+
+    /**
+     * As {@link #toModel(String, boolean)}; when the FDD cannot be read and a folder is set
+     * ({@link #setFailedFddFolder}), it is saved there and the exception says where.
+     *
+     * @param who the datasource or endpoint, for the file name ({@code fdd-<who>.xml}); null: "federation"
+     */
+    public static InformationExchangeModel toModel(String fdd, boolean hla4, String who) throws IemException {
+        try {
+            return toModelOnce(fdd, hla4);
+        } catch (IemException e) {
+            Path saved = save(fdd, who);
+            if (saved == null) {
+                throw e;
+            }
+            throw new IemException("the FDD is saved as " + saved + "; the line numbers below are lines in that file",
+                    e.getProblems());
+        }
+    }
+
+    /** @return the file written, or null (no folder set, no FDD, or it could not be written) */
+    static Path save(String fdd, String who) {
+        Path folder = failedFddFolder;
+        if (folder == null || fdd == null || fdd.trim().isEmpty()) {
+            return null;
+        }
+        String base = who == null || who.trim().isEmpty() ? "federation" : who.trim();
+        StringBuilder safe = new StringBuilder();
+        for (char c : base.toCharArray()) {
+            safe.append(Character.isLetterOrDigit(c) || c == '-' || c == '_' || c == '.' ? c : '_');
+        }
+        try {
+            Files.createDirectories(folder);
+            Path f = folder.resolve("fdd-" + safe + ".xml");
+            Files.write(f, fdd.getBytes(StandardCharsets.UTF_8));
+            return f.toAbsolutePath();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static InformationExchangeModel toModelOnce(String fdd, boolean hla4) throws IemException {
         if (fdd == null || fdd.trim().isEmpty()) {
             throw new IemException("the federation's FDD is empty");
         }
@@ -167,7 +241,8 @@ public final class DynamicFom {
 
     private static InformationExchangeModel build(String xml, boolean hla4) throws IemException {
         List<String> one = Collections.singletonList(xml);
-        return hla4 ? InformationExchangeModel.fromHla4(one) : InformationExchangeModel.fromHlaEvolved(one);
+        return hla4 ? InformationExchangeModel.fromHla4(one, options())
+                : InformationExchangeModel.fromHlaEvolved(one, options());
     }
 
     /** The FDD without the HLAmanager object and interaction class trees. */

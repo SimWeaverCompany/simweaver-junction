@@ -256,7 +256,8 @@ public final class TargetProbe {
                         new com.simweaver.common.hla.session.DynamicFom.Reader(s, cfg.getFddClass(), cfg.getFddAttribute());
                 fdd.set(r);
                 r.start();
-                iem = com.simweaver.common.hla.session.DynamicFom.toModel(r.await(cfg.getFddTimeoutSecs() * 1000L), cfg.isHla4());
+                iem = com.simweaver.common.hla.session.DynamicFom.toModel(r.await(cfg.getFddTimeoutSecs() * 1000L), cfg.isHla4(),
+                        "probe-" + federation);
             }
             ObjectClass channel = iem.getObjectClass(TALK_CHANNEL);
             if (channel == null) {

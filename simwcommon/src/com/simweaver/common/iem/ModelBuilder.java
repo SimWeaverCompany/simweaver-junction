@@ -184,6 +184,8 @@ final class ModelBuilder {
     private final IemOptions options;
     private final List<String> errors = new ArrayList<String>();
     private final List<String> warnings = new ArrayList<String>();
+    /** 0.14.9: datatype differences that are only in the names of underlying types, settled after the merge. */
+    private final List<TypeDifference> typeDifferences = new ArrayList<TypeDifference>();
     private final List<RawModule> raws = new ArrayList<RawModule>();
     private final List<FomModule> modules = new ArrayList<FomModule>();
 
@@ -232,6 +234,7 @@ final class ModelBuilder {
         for (RawModule rm : raws) {
             merge(rm, modules.get(rm.index));
         }
+        settleTypeDifferences();
         failIfErrors("FOM merge failed");
         createElements();
         resolve();
@@ -288,7 +291,7 @@ final class ModelBuilder {
                     loaded = new XmlLoader.Loaded("<supplied MIM>", null, loaded.root);
                 }
                 int index = raws.size();
-                RawModule rm = ModuleParser.parse(loaded, index, version);
+                RawModule rm = ModuleParser.parse(loaded, index, version, !mim && options.isMergeRepeatedClasses());
                 rm.standardMim = mim;
                 if (rm.version == null) {
                     warnings.add(rm.label + ": no OMT XML namespace; assumed " + version.getStandard() + " ("
@@ -314,6 +317,25 @@ final class ModelBuilder {
                         rm.identification, rm.dependencies, rm.notes));
             }
         }
+        for (RawModule rm : raws) {
+            if (!rm.repeated.isEmpty()) {
+                int n = rm.repeated.size();
+                warnings.add(rm.label + ": " + n + (n == 1 ? " class appears" : " classes appear")
+                        + " more than once under the same parent (" + listSome(rm.repeated, 5)
+                        + "); the definitions are combined as if from separate modules");
+            }
+        }
+    }
+
+    private static String listSome(List<String> names, int max) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < names.size() && i < max; i++) {
+            sb.append(i == 0 ? "" : ", ").append(names.get(i));
+        }
+        if (names.size() > max) {
+            sb.append(", ... ").append(names.size() - max).append(" more");
+        }
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ family awareness
@@ -661,7 +683,13 @@ final class ModelBuilder {
         // FDD, e.g. HLAtoken with cardinality 0, HLAunsignedInteger8 Little endian): a warning, the standard
         // definition is kept. Between the user's own modules a conflict stays an error.
         int errorsBefore = errors.size();
+        int differencesBefore = typeDifferences.size();
         mergeDataTypeChecks(d, f, node, mod, rm, here, prefix);
+        if (node.firstWhere.startsWith(StandardMim.LABEL)) {
+            for (int i = differencesBefore; i < typeDifferences.size(); i++) {
+                typeDifferences.get(i).standardMimFirst = true;
+            }
+        }
         if (node.firstWhere.startsWith(StandardMim.LABEL) && errors.size() > errorsBefore) {
             List<String> moved = new ArrayList<String>(errors.subList(errorsBefore, errors.size()));
             errors.subList(errorsBefore, errors.size()).clear();
@@ -693,47 +721,60 @@ final class ModelBuilder {
                 break;
             case SIMPLE:
                 if (!same(f.representation, d.representation, true)) {
-                    errors.add(prefix + "representation '" + d.representation + "' vs '" + f.representation + "'");
+                    typeDifference(prefix, "representation '" + d.representation + "' vs '" + f.representation + "'",
+                            d.name, f.representation, d.representation);
                 } else if (!same(f.units, d.units, false)) {
                     warnings.add(here + ": simple datatype '" + d.name + "' units '" + d.units + "' differ from '"
                             + f.units + "' at " + node.firstWhere + "; keeping the first");
                 }
                 break;
             case ARRAY:
-                if (!same(f.elementType, d.elementType, true)) {
-                    errors.add(prefix + "element type '" + d.elementType + "' vs '" + f.elementType + "'");
-                } else if (!sameCardinality(f.cardinality, d.cardinality)) {
+                if (!sameCardinality(f.cardinality, d.cardinality)) {
                     errors.add(prefix + "cardinality '" + d.cardinality + "' vs '" + f.cardinality + "'");
                 } else if (!same(f.encoding, d.encoding, true)) {
                     errors.add(prefix + "encoding '" + d.encoding + "' vs '" + f.encoding + "'");
+                } else if (!same(f.elementType, d.elementType, true)) {
+                    typeDifference(prefix, "element type '" + d.elementType + "' vs '" + f.elementType + "'",
+                            d.name, f.elementType, d.elementType);
                 }
                 break;
             case FIXED_RECORD: {
                 String diff = fieldDifference(f.fields, d.fields);
-                if (diff == null && !same(f.encoding, d.encoding, true)) {
-                    diff = "encoding '" + d.encoding + "' vs '" + f.encoding + "'";
-                }
-                if (diff != null) {
-                    errors.add(prefix + diff);
+                if (!same(f.encoding, d.encoding, true)) {
+                    errors.add(prefix + "encoding '" + d.encoding + "' vs '" + f.encoding + "'");
+                } else if (diff != null) {
+                    List<String[]> pairs = fieldTypePairs(f.fields, d.fields);
+                    if (pairs == null) {
+                        errors.add(prefix + diff);
+                    } else {
+                        String[] a = new String[pairs.size()];
+                        String[] b = new String[pairs.size()];
+                        for (int i = 0; i < a.length; i++) {
+                            a[i] = pairs.get(i)[0];
+                            b[i] = pairs.get(i)[1];
+                        }
+                        typeDifferences.add(new TypeDifference(prefix, diff, d.name, a, b));
+                    }
                 }
                 break;
             }
             case ENUMERATED:
                 if (!same(f.representation, d.representation, true)) {
-                    errors.add(prefix + "representation '" + d.representation + "' vs '" + f.representation + "'");
-                    break;
+                    typeDifference(prefix, "representation '" + d.representation + "' vs '" + f.representation + "'",
+                            d.name, f.representation, d.representation);
                 }
                 addEnumerators(node, d, mod, rm, false);
                 break;
             case VARIANT_RECORD:
                 if (!same(f.discriminant, d.discriminant, true)) {
                     errors.add(prefix + "discriminant '" + d.discriminant + "' vs '" + f.discriminant + "'");
-                } else if (!same(f.discriminantType, d.discriminantType, true)) {
-                    errors.add(prefix + "discriminant type '" + d.discriminantType + "' vs '" + f.discriminantType
-                            + "'");
                 } else if (!same(f.encoding, d.encoding, true)) {
                     errors.add(prefix + "encoding '" + d.encoding + "' vs '" + f.encoding + "'");
                 } else {
+                    if (!same(f.discriminantType, d.discriminantType, true)) {
+                        typeDifference(prefix, "discriminant type '" + d.discriminantType + "' vs '"
+                                + f.discriminantType + "'", d.name, f.discriminantType, d.discriminantType);
+                    }
                     addAlternatives(node, d, mod, rm, false);
                 }
                 break;
@@ -744,6 +785,162 @@ final class ModelBuilder {
                 }
                 break;
         }
+    }
+
+    // ------------------------------------------------ 0.14.9: equivalent underlying types
+
+    /** A datatype whose two definitions differ only in the names of the types they are built on. */
+    private static final class TypeDifference {
+        final String prefix;
+        final String diff;
+        final String name;
+        final String[] first;
+        final String[] other;
+        boolean standardMimFirst;
+
+        TypeDifference(String prefix, String diff, String name, String[] first, String[] other) {
+            this.prefix = prefix;
+            this.diff = diff;
+            this.name = name;
+            this.first = first;
+            this.other = other;
+        }
+    }
+
+    private void typeDifference(String prefix, String diff, String name, String first, String other) {
+        typeDifferences.add(new TypeDifference(prefix, diff, name, new String[] {first}, new String[] {other}));
+    }
+
+    /** @return the field datatype pairs (first, other) that differ, or null when the fields differ otherwise */
+    private static List<String[]> fieldTypePairs(List<RawField> a, List<RawField> b) {
+        if (a.size() != b.size()) {
+            return null;
+        }
+        List<String[]> out = new ArrayList<String[]>();
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).name.equals(b.get(i).name)) {
+                return null;
+            }
+            if (!same(a.get(i).dataType, b.get(i).dataType, true)) {
+                out.add(new String[] {a.get(i).dataType, b.get(i).dataType});
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Once every module is merged (so every type name is known): a difference whose underlying types
+     * encode the same way is a warning (the first definition is kept), any other one an error, as
+     * before. A difference against the standard MIM's definition is a warning either way.
+     */
+    private void settleTypeDifferences() {
+        for (TypeDifference t : typeDifferences) {
+            String verdict = null;
+            if (options.isEquivalentDatatypes()) {
+                boolean same = true;
+                boolean signs = false;
+                for (int i = 0; i < t.first.length && same; i++) {
+                    String a = encoding(t.first[i], true, 0);
+                    String b = encoding(t.other[i], true, 0);
+                    if (a == null || b == null) {
+                        same = false;
+                    } else if (!a.equals(b)) {
+                        same = encoding(t.first[i], false, 0).equals(encoding(t.other[i], false, 0));
+                        signs |= same;
+                    }
+                }
+                if (same) {
+                    verdict = signs ? "; the same size and byte order but signed vs unsigned; keeping the first"
+                            : "; the same encoding; keeping the first";
+                }
+            }
+            if (verdict != null) {
+                warnings.add(t.prefix + t.diff + verdict);
+            } else if (t.standardMimFirst) {
+                warnings.add(t.prefix + t.diff + "; the standard MIM definition is kept");
+            } else {
+                errors.add(t.prefix + t.diff);
+            }
+        }
+        typeDifferences.clear();
+    }
+
+    /**
+     * What a datatype looks like on the wire, as text that is equal for types that encode the same way;
+     * null when it cannot be told (unknown name, NA, too deep).
+     *
+     * @param sign tell signed from unsigned integers apart
+     */
+    private String encoding(String name, boolean sign, int depth) {
+        if (name == null || depth > 32) {
+            return null;
+        }
+        DtNode n = dataTypes.get(name.trim());
+        if (n == null) {
+            return null;
+        }
+        RawDataType d = n.first;
+        switch (d.category) {
+            case BASIC: {
+                String size = trimmed(d.size);
+                String endian = "8".equals(size) || d.endian == null ? "" : d.endian.trim().toLowerCase(Locale.ROOT);
+                String text = "basic " + size + " " + endian;
+                if (sign) {
+                    text += unsignedHint(d) ? " unsigned" : "";
+                }
+                return text;
+            }
+            case SIMPLE: {
+                return encoding(d.representation, sign, depth + 1);
+            }
+            case ENUMERATED: {
+                String r = encoding(d.representation, sign, depth + 1);
+                if (r == null) {
+                    return null;
+                }
+                StringBuilder sb = new StringBuilder("enum(").append(r);
+                for (EnumNode e : n.enumerators.values()) {
+                    sb.append(' ').append(e.name).append('=').append(valuesText(e.values));
+                }
+                return sb.append(')').toString();
+            }
+            case ARRAY: {
+                String e = encoding(d.elementType, sign, depth + 1);
+                if (e == null) {
+                    return null;
+                }
+                String card;
+                try {
+                    card = d.cardinality == null ? "" : ArrayCardinality.parse(d.cardinality).canonical();
+                } catch (IllegalArgumentException ex) {
+                    card = String.valueOf(d.cardinality);
+                }
+                return "array(" + e + " " + card + " " + String.valueOf(d.encoding).trim() + ")";
+            }
+            case FIXED_RECORD: {
+                StringBuilder sb = new StringBuilder("record(").append(String.valueOf(d.encoding).trim());
+                for (RawField f : d.fields) {
+                    String e = encoding(f.dataType, sign, depth + 1);
+                    if (e == null) {
+                        return null;
+                    }
+                    sb.append(' ').append(f.name).append(':').append(e);
+                }
+                return sb.append(')').toString();
+            }
+            default:
+                // variant records and anything else: equal only by name
+                return "named " + d.name;
+        }
+    }
+
+    /** Same hint as {@link BasicDataType#isUnsignedHint()}, on the raw definition. */
+    private static boolean unsignedHint(RawDataType d) {
+        if (d.name.toLowerCase(Locale.ROOT).contains("unsigned")) {
+            return true;
+        }
+        String i = d.interpretation == null ? "" : d.interpretation.replace(" ", "");
+        return i.contains("[0,2^") || i.toLowerCase(Locale.ROOT).contains("unsigned");
     }
 
     private static String trimmed(String s) {

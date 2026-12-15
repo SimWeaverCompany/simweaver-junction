@@ -215,6 +215,7 @@ public final class HlaEndpoint implements Endpoint {
             try {
                 iem = cfg.isHla4() ? InformationExchangeModel.fromHla4(cfg.getFomPaths())
                         : InformationExchangeModel.fromHlaEvolved(cfg.getFomPaths());
+                com.simweaver.common.iem.FomWarnings.log(LOG, "Junction " + gatewayId + "/" + id(), iem);   // 0.14.9
             } catch (Exception e) {
                 fail(new EndpointException(EndpointException.FOM_INVALID, "endpoint " + id() + ": " + e.getMessage(), e));
             }
@@ -296,7 +297,7 @@ public final class HlaEndpoint implements Endpoint {
             return;
         }
         try {
-            iem = com.simweaver.common.hla.session.DynamicFom.toModel(text, cfg.isHla4());
+            iem = com.simweaver.common.hla.session.DynamicFom.toModel(text, cfg.isHla4(), "endpoint-" + id());
         } catch (Exception e) {
             closeAfterFailure();
             fail(new EndpointException(EndpointException.FOM_INVALID, "endpoint " + id() + " (" + federation
@@ -309,6 +310,7 @@ public final class HlaEndpoint implements Endpoint {
         LOG.info("Junction " + gatewayId + "/" + id() + ": FOM taken from federation " + federation + " (FDD " + fddFingerprint
                 + ", " + text.length() + " characters, " + iem.getObjectClasses().size() + " object classes, "
                 + iem.getInteractionClasses().size() + " interaction classes" + fddFormatNote + rprNote(iem) + ")");
+        com.simweaver.common.iem.FomWarnings.log(LOG, "Junction " + gatewayId + "/" + id(), iem);   // 0.14.9
     }
 
     private static String rprNote(InformationExchangeModel m) {

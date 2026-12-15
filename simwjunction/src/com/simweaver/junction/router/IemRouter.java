@@ -98,6 +98,16 @@ public final class IemRouter implements Router {
             return values;
         }
 
+        /**
+         * 0.14.9: a routed interaction, after {@link #rewrite}, about to be sent to {@code d}.
+         *
+         * @return true when the extension takes it and sends it itself, later (the HLA Comms
+         *         router's audio jitter buffer); it may do so from another thread
+         */
+        default boolean hold(Endpoint s, Endpoint d, int destinationClass, int[] parameters, byte[][] values, byte[] tag) {
+            return false;
+        }
+
         /** @return true when {@code gwId} is the extension's (negative ids) */
         default boolean registered(Endpoint d, long gwId, long key, String name) {
             return gwId < 0;
@@ -845,6 +855,10 @@ public final class IemRouter implements Router {
             }
             byte[][] out = ext.rewrite(s, d, cr.destinationClass, c.ids, c.values);
             if (out == null) {
+                continue;
+            }
+            if (ext.hold(s, d, cr.destinationClass, c.ids, out, tag)) {
+                stats.interactionsRouted.incrementAndGet();
                 continue;
             }
             d.sendInteraction(cr.destinationClass, c.ids, out, tag);

@@ -10,3 +10,6 @@ comms.channels=*
 comms.mirrorclients=true
 # create a channel that the other federation lacks (else its messages are dropped and counted)
 comms.createmissingchannels=false
+# 0.14.9: audio jitter buffer for audio that crosses a network with latency spikes: held at most this
+# many ms and sent on at an even pace (0 = off); comms.audio.jittermaxms.<endpoint> for one endpoint
+#comms.audio.jittermaxms=200

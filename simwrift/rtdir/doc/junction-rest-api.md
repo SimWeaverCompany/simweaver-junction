@@ -13,7 +13,7 @@ Requests and replies are JSON (UTF-8). Errors use a real HTTP status and the env
 
 With API authentication on (0.11.0) every call needs `Authorization: Bearer <token>`, as all of `/api` does ([rest-api.md](rest-api.md), 14).
 
-API state: Junction 0.14.8, December 2026 (no changes since 0.14.1).
+API state: Junction 0.14.9, December 2026 (no changes since 0.14.1).
 
 ---
 
@@ -27,10 +27,10 @@ API state: Junction 0.14.8, December 2026 (no changes since 0.14.1).
 | GET | `/junction/configs/{cfgid}/compatibility` | | Route tables from the FOMs, without connecting (2.3) |
 | GET | `/junction/configs/{cfgid}/endpoints/{epid}/targets` | `?federation=` for HLA Comms channels, `?lsd=` for another LSD | Federations / exercises / channels (2.4) |
 | GET | `/junction/groups` | | `{"groups":[...]}`, with their running instances (3) |
-| POST | `/junction/groups/{group}/start` | `{"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"cfg":{"ep":".."}}}` | 201 all started / 207 some (3) |
+| POST | `/junction/groups/{group}/start` | `{"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"cfg":{"ep":".."}},"jitter":{"cfg":{"ep":200}}}` | 201 all started / 207 some (3) |
 | POST | `/junction/groups/{group}/stop` | `{"instance":".."}`, optional | `{"group","instance"?,"stopped":n}` (3) |
 | GET | `/junction/gateways` | | `{"gateways":[gateway...]}`: grouped ones first, by group, instance and configuration (4) |
-| POST | `/junction/gateways` | `{"configid","targets":{},"vars":{},"instance"?,"lsds"?:{}}` | 201 `{"success":true,"gateway",...,"warning"?}` (4.1) |
+| POST | `/junction/gateways` | `{"configid","targets":{},"vars":{},"instance"?,"lsds"?:{},"jitter"?:{}}` | 201 `{"success":true,"gateway",...,"warning"?}` (4.1) |
 | GET | `/junction/gateways/{gid}` | | `{"gateway":{...}}` |
 | GET | `/junction/gateways/{gid}/compatibility` | | `{"routes":[...]}` |
 | DELETE | `/junction/gateways/{gid}` | | 204: stopped and removed |
@@ -107,7 +107,7 @@ An HLA endpoint with `endpoint.hla.foms=dynamic` (FOM from the federation) has `
 
 An endpoint whose target setting contains group variables also has `targettemplate`, the setting as written (`"GROUPVAR2-COMMS"`), while `defaulttarget` has the variables replaced by their defaults. The page's Discover for variables uses it.
 
-DIS endpoints have `disinterface`, `disport`, `disexid`, `dissiteid`, `disappid`, `disentityids`, `dissendaddress` (0.14.0: may be a `;`-separated list of `host[:port]`). C-DIS endpoints (`"standard": "cdis"`, also `"isdis": true`) add `"iscdis": true` and `"cdis": {"updatemode":"full","fullupdatemultiplier":2.4,"timeoutmultiplier":2.4,"heartbeats":{"entitystate":5.0,"emission":10.0,"designator":5.0,"transmitter":2.0,"iff":10.0}}` (seconds). A PDU relay router has `"kind": "pdu"` and `"pdutypes"` (empty = all). J2J endpoints (0.10.0, `"standard": "j2j"`) add `"isj2j": true`, `j2jsession` (also `defaulttarget`), `j2jdis`, `j2jexid` and `j2jtransport` (`auto` / `reliable`). Kafka endpoints (0.13.0, `"standard": "kafka"`) add `"iskafka": true`, `kafkakind` (`pdu` with a PDU relay, `objects` with an IEM router; the records are DIS PDUs or JSON), `foms` (`objects` only) and `kafka`: `bootstrap`, `topic` (as `defaulttarget`, after the gateway's own setting), `interactiontopic`, `group` (`""` = the default), `start`, `direction`, `acks`, `compression`, `values`, `security` and, with SASL, `saslmechanism` and `saslusername`. Passwords are never in the JSON. HLA Comms routers (`"kind": "comms"`) have `commsmode` (`full` / `messages`), `commstrackchannels`, `commsmessages`, `commsmatch`, `commschannels`, `commslobbyonly`, `commsmirrorclients`, `commsradiomap`, `commsradioendpoint`, `commsradioentityid`, `commssamplerate`, `commschannelmap`, `commschanneluuidmap`, `commscreatemissingchannels`, `commscreatemappedchannels` (0.14.1: they were named differently before).
+DIS endpoints have `disinterface`, `disport`, `disexid`, `dissiteid`, `disappid`, `disentityids`, `dissendaddress` (0.14.0: may be a `;`-separated list of `host[:port]`). C-DIS endpoints (`"standard": "cdis"`, also `"isdis": true`) add `"iscdis": true` and `"cdis": {"updatemode":"full","fullupdatemultiplier":2.4,"timeoutmultiplier":2.4,"heartbeats":{"entitystate":5.0,"emission":10.0,"designator":5.0,"transmitter":2.0,"iff":10.0}}` (seconds). A PDU relay router has `"kind": "pdu"` and `"pdutypes"` (empty = all). J2J endpoints (0.10.0, `"standard": "j2j"`) add `"isj2j": true`, `j2jsession` (also `defaulttarget`), `j2jdis`, `j2jexid` and `j2jtransport` (`auto` / `reliable`). Kafka endpoints (0.13.0, `"standard": "kafka"`) add `"iskafka": true`, `kafkakind` (`pdu` with a PDU relay, `objects` with an IEM router; the records are DIS PDUs or JSON), `foms` (`objects` only) and `kafka`: `bootstrap`, `topic` (as `defaulttarget`, after the gateway's own setting), `interactiontopic`, `group` (`""` = the default), `start`, `direction`, `acks`, `compression`, `values`, `security` and, with SASL, `saslmechanism` and `saslusername`. Passwords are never in the JSON. HLA Comms routers (`"kind": "comms"`) have `commsmode` (`full` / `messages`), `commstrackchannels`, `commsmessages`, `commsmatch`, `commschannels`, `commslobbyonly`, `commsmirrorclients`, `commsradiomap`, `commsradioendpoint`, `commsradioentityid`, `commssamplerate`, `commschannelmap`, `commschanneluuidmap`, `commscreatemissingchannels`, `commscreatemappedchannels` (0.14.1: they were named differently before), `commsjittermaxms` and `commsjitterbyendpoint` (0.14.9: `comms.audio.jittermaxms` and its per-endpoint values). An HLA Comms gateway configuration also has `commsjitter`: endpoint id → the audio jitter buffer's configured maximum in ms for audio sent into it (`0` = off), which the Start dialog prefills.
 
 ### 2.3 Compatibility
 
@@ -165,6 +165,7 @@ Lists are capped at 300 entries; the counts are complete. `members.valuerules` a
 
 - `instance` is optional. Without it the instance is the lowest free number (`1`, `2`, …).
 - `lsds` is optional: `{"ex-alpha": {"hla": "crc2"}}` gives the HLA endpoint `hla` of gateway `ex-alpha` that LSD, as `lsds` does for one gateway (4.1). Gateways and endpoints left out use their default. A configuration id that is not in the group gives 400 `LSD_INVALID` and starts nothing; a bad LSD fails that gateway only.
+- `jitter` is optional (0.14.9): `{"ex-alpha": {"b": 300}}` gives endpoint `b` of HLA Comms gateway `ex-alpha` that audio jitter buffer maximum, as `jitter` does for one gateway (4.1). A configuration id that is not in the group gives 400 `JITTER_INVALID`, and nothing is started.
 - The status is 201 when all started and 207 when some did. When none started, the reply is 400 `GROUP_START_FAILED`, with each gateway's reason in the message.
 
 | Error | Status | When |
@@ -189,12 +190,13 @@ POST /junction/gateways
   "lsds": { "hla": "crc2" } }
 ```
 
-`targets`, `vars`, `instance` and `lsds` are optional.
+`targets`, `vars`, `instance`, `lsds` and `jitter` are optional.
 
 - `targets` gives an endpoint's federation (HLA, HLA Comms), exercise id (DIS, 0-255), session (J2J) or topic (Kafka, 0.13.0). Missing ones use the configuration's default, and a target may contain group variable tokens.
 - The call returns when every endpoint has joined or opened, so HLA joins can take a while.
 - The reply includes `warning` when another running gateway already uses one of the targets.
 - `lsds` gives an HLA endpoint the LSD (1516-2025: the RTI configuration name) to connect with: one of the configured choices (`endpoint.hla.lsd=default;crc2`) or any other text, `""` for the RTI's default. Missing endpoints use the configured default, the first choice. Group variable tokens in it are replaced. Send only what differs from the default, so a group variable in the setting keeps working.
+- `jitter` (0.14.9, HLA Comms routers) gives an endpoint the audio jitter buffer's maximum for this run, in whole milliseconds: `{"b": 300, "radio": 0}` (0 = off, at most 2000). Missing endpoints use the configured value (`comms.audio.jittermaxms[.<endpoint>]`, junction.md section 6).
 - `instance` names this start, so one configuration can run several times; without it, it is the lowest free number. A gateway of a group started on its own with an instance name becomes part of that group instance, e.g. to complete it.
 
 | Error | Status | When |
@@ -207,6 +209,7 @@ POST /junction/gateways
 | `INSTANCE_RUNNING` | 409 | This configuration already runs as that instance |
 | `INSTANCE_INVALID` | 400 | Not a usable instance name |
 | `LSD_INVALID` | 400 | An `lsds` key that is not an HLA endpoint of the gateway; an LSD longer than 512 characters or with control characters |
+| `JITTER_INVALID` | 400 | `jitter` for a gateway without an HLA Comms router; a key that is not an endpoint of the gateway; a value outside 0-2000 |
 | `RTI_NOT_AVAILABLE` | 503 | An endpoint's RTI library is missing |
 | `CONNECT_FAILED`, `FOM_INVALID`, … | 500 | Joining or opening failed |
 
@@ -244,6 +247,7 @@ POST /junction/gateways
 | `last` | Epoch milliseconds of the last message, 0 = none |
 | `lsd` | HLA endpoints: the LSD it connects with (`""` = the RTI's default) |
 | `lsdoverridden` | HLA endpoints: the LSD was chosen at the start and is not the configured default |
+| `commsjitterms` / `commsjitteroverridden` | HLA Comms gateways (0.14.9): the audio jitter buffer's maximum for audio sent into this endpoint (`0` = off), and whether it was chosen at the start and differs from the configured value |
 | `fom` | HLA endpoints: the FOM files, or for a dynamic endpoint where its FOM came from, e.g. `from the federation: FDD 7a6e65c9531f, RPR v2 recognised from its classes` (`from the federation (not read yet)` before the join) |
 | `dynamicfom` | HLA endpoints: the FOM is taken from the federation |
 | `providesanswered` / `providesforwarded` | Provide requests answered from the gateway's cache / passed on to the object's origin because the cache had no value of some requested attribute (0.9.19; at most once per attribute and object per `router.provide.forwardintervalms`, never to a DIS origin) |
@@ -310,8 +314,11 @@ An HLA Comms gateway's `objects` has a `comms` object:
           "mode": "full", "trackchannels": true, "passedunknownchannel": 0,
           "messagesrouted": 4, "droppednocounterpart": 1, "droppedfiltered": 0, "droppedunknownchannel": 0,
           "channelscreated": 0,
+          "jitter": { "b": {"maxms":200,"streams":1,"targetms":60,"depthms":40,"frames":812,"underruns":1,"dropped":0,"spurts":9} },
           "radio": {"endpoint":"radio","transmitters":1,"heard":1,"framestorpr":1,"framestocomms":2,"framesdropped":0,"opus":false} }
 ```
+
+`jitter` (0.14.9) is there when an endpoint has an audio jitter buffer, one entry per such endpoint: `maxms` its maximum; `streams` the streams holding or playing audio now; `targetms` the delay now (the largest of its streams); `depthms` the audio held now (the most of one stream); `frames` sent through it; `underruns` the times a stream ran dry within a transmission (the delay grew); `dropped` frames later than the maximum; `spurts` transmissions.
 
 ---
 

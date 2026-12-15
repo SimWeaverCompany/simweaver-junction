@@ -9,6 +9,7 @@ import com.simweaver.junction.config.EndpointConfig;
 import com.simweaver.junction.config.EndpointType;
 import com.simweaver.junction.config.GatewayConfig;
 import com.simweaver.junction.config.GroupVariables;
+import com.simweaver.junction.config.RouterConfig;
 import com.simweaver.junction.endpoint.Endpoint;
 import com.simweaver.junction.endpoint.EndpointFactory;
 import com.simweaver.junction.endpoint.hla.HlaEndpoint;
@@ -191,8 +192,22 @@ public final class JunctionManager {
      */
     public Gateway start(String configId, Map<String, String> targets, Map<String, String> vars, String instance,
                          Map<String, String> lsds) throws GatewayException {
+        return start(configId, targets, vars, instance, lsds, null);
+    }
+
+    /**
+     * Starts a gateway as a named instance, with LSDs and audio jitter buffers of its own.
+     *
+     * @param jitter endpoint id to the audio jitter buffer's maximum in ms for this run (0.14.9;
+     *               HLA Comms routers; 0 = off, at most {@link RouterConfig#COMMS_JITTER_LIMIT_MS});
+     *               missing = the configured value
+     * @throws GatewayException also JITTER_INVALID (no such endpoint, not an HLA Comms router, or
+     *                          out of range)
+     */
+    public Gateway start(String configId, Map<String, String> targets, Map<String, String> vars, String instance,
+                         Map<String, String> lsds, Map<String, Integer> jitter) throws GatewayException {
         try {
-            return startChecked(configId, targets, vars, instance, lsds);
+            return startChecked(configId, targets, vars, instance, lsds, jitter);
         } catch (GatewayException e) {
             if (!e.isLogged()) {                     // refused before the gateway tried to open
                 Events.warning(LOG, "gateway.startfailed", "Junction gateway " + configId
@@ -206,7 +221,7 @@ public final class JunctionManager {
     }
 
     private Gateway startChecked(String configId, Map<String, String> targets, Map<String, String> vars, String instance,
-                                 Map<String, String> lsds) throws GatewayException {
+                                 Map<String, String> lsds, Map<String, Integer> jitter) throws GatewayException {
         String wanted = checkInstanceName(instance);
         reload();
         if (configs.gateway(configId) == null) {
@@ -254,6 +269,22 @@ public final class JunctionManager {
                 lsdResolved.put(l.getKey(), v);
             }
         }
+        if (jitter != null && !jitter.isEmpty()) {
+            if (cfg.getRouter() == null || cfg.getRouter().getKind() != RouterConfig.Kind.COMMS) {
+                throw new GatewayException("JITTER_INVALID", "Gateway " + configId
+                        + " has no HLA Comms router: an audio jitter buffer cannot be given", null);
+            }
+            for (Map.Entry<String, Integer> j : jitter.entrySet()) {
+                if (!cfg.getEndpoints().containsKey(j.getKey())) {
+                    throw new GatewayException("JITTER_INVALID", "The gateway has no endpoint '" + j.getKey() + "'", null);
+                }
+                Integer v = j.getValue();
+                if (v == null || v < 0 || v > RouterConfig.COMMS_JITTER_LIMIT_MS) {
+                    throw new GatewayException("JITTER_INVALID", "endpoint " + j.getKey() + ": the jitter buffer's maximum must be 0-"
+                            + RouterConfig.COMMS_JITTER_LIMIT_MS + " ms", null);
+                }
+            }
+        }
         String inst;
         String key;
         synchronized (reservedInstances) {
@@ -266,7 +297,7 @@ public final class JunctionManager {
             reservedInstances.add(key);
         }
         try {
-            Gateway g = new Gateway(cfg, targets, lsdResolved, runtimeDir, conversions, inst);
+            Gateway g = new Gateway(cfg, targets, lsdResolved, runtimeDir, conversions, inst).withCommsJitter(jitter);
             String conflict = conflictWithin(g);
             if (conflict != null) {
                 throw new GatewayException("TARGET_CONFLICT", conflict, null);
@@ -519,6 +550,19 @@ public final class JunctionManager {
      */
     public List<GroupStart> startGroup(String group, Map<String, String> vars, String instance,
                                        Map<String, Map<String, String>> lsds) throws GatewayException {
+        return startGroup(group, vars, instance, lsds, null);
+    }
+
+    /**
+     * As {@link #startGroup(String, Map, String, Map)}, with audio jitter buffers.
+     *
+     * @param jitter gateway configuration id to (endpoint id to ms), as for {@link #start}
+     * @throws GatewayException also JITTER_INVALID when a configuration id is not a gateway of the
+     *                          group (nothing is started then)
+     */
+    public List<GroupStart> startGroup(String group, Map<String, String> vars, String instance,
+                                       Map<String, Map<String, String>> lsds,
+                                       Map<String, Map<String, Integer>> jitter) throws GatewayException {
         String wanted = checkInstanceName(instance);
         List<GatewayConfig> members = groupConfigs(group);
         List<GroupStart> out = new ArrayList<GroupStart>();
@@ -529,6 +573,13 @@ public final class JunctionManager {
             for (String c : lsds.keySet()) {
                 if (members.stream().noneMatch(m -> m.getId().equals(c))) {
                     throw new GatewayException("LSD_INVALID", "Gateway '" + c + "' is not in group " + group, null);
+                }
+            }
+        }
+        if (jitter != null) {
+            for (String c : jitter.keySet()) {
+                if (members.stream().noneMatch(m -> m.getId().equals(c))) {
+                    throw new GatewayException("JITTER_INVALID", "Gateway '" + c + "' is not in group " + group, null);
                 }
             }
         }
@@ -552,7 +603,7 @@ public final class JunctionManager {
             for (GatewayConfig c : members) {
                 try {
                     out.add(new GroupStart(c.getId(), inst, start(c.getId(), new LinkedHashMap<String, String>(), vars, inst,
-                            lsds == null ? null : lsds.get(c.getId())), null));
+                            lsds == null ? null : lsds.get(c.getId()), jitter == null ? null : jitter.get(c.getId())), null));
                 } catch (GatewayException e) {
                     out.add(new GroupStart(c.getId(), inst, null, e));
                 }

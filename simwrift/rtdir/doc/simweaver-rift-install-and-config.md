@@ -29,8 +29,8 @@ folder), unless they say otherwise (1, *The program folder and the site folder*)
 For a quick look at a federation or an exercise, or to bridge HLA and DIS from a console:
 
 ```
-unzip simweaver-junction-0.14.8.zip
-cd simweaver-junction-0.14.8
+unzip simweaver-junction-0.14.9.zip
+cd simweaver-junction-0.14.9
 ./run.sh            (Windows: run.bat; macOS: run.command)
 ```
 
@@ -55,7 +55,7 @@ The unpacked zip is the **program folder**: what a release delivers and an updat
 server never writes into it, except in the quick start, where the program folder is also the site.
 
 ```
-simweaver-junction-0.14.8/        the program folder
+simweaver-junction-0.14.9/        the program folder
 ├── run.sh, run.bat, run.command  start scripts: Linux, Windows, macOS
 ├── lib/simweaverrift.jar
 ├── webroot/                      the web pages
@@ -225,8 +225,8 @@ hidden.
 
     ```sh
     sudo mkdir -p /opt/simweaver
-    sudo unzip simweaver-junction-0.14.8.zip -d /opt/simweaver
-    sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.8 /opt/simweaver/junction
+    sudo unzip simweaver-junction-0.14.9.zip -d /opt/simweaver
+    sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.9 /opt/simweaver/junction
     ```
 
 2. Create the service user:
@@ -295,7 +295,7 @@ the site on the volume `/var/lib/simweaver-junction`. The server runs as the use
 Build it from the program folder (the build context is that folder, not `deploy/docker`):
 
 ```sh
-docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.8 .
+docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.9 .
 ```
 
 The RTI is not in the image. Mount its installation at `/opt/rti`:
@@ -304,7 +304,7 @@ The RTI is not in the image. Mount its installation at `/opt/rti`:
 docker run -d --name simweaver-junction --network host \
     -v junction-site:/var/lib/simweaver-junction \
     -v /opt/anrti:/opt/rti:ro \
-    simweaver-junction:0.14.8
+    simweaver-junction:0.14.9
 ```
 
 Or with Docker Compose, which does the same from `deploy/docker/compose.yaml` (uncomment the RTI
@@ -438,7 +438,7 @@ site unless `--root=` or `JUNCTION_SITE` names another, e.g. `./run.command --ro
 When the server is ready, its output shows:
 
 ```
-Program:       /opt/simweaver/simweaver-junction-0.14.8
+Program:       /opt/simweaver/simweaver-junction-0.14.9
 Site:          /var/lib/simweaver-junction (root)
 Config folder: /var/lib/simweaver-junction/etc
 Log directory: /var/lib/simweaver-junction/logs
@@ -456,7 +456,7 @@ the same from a script.
 
 **A site of its own** (a service, Docker, `--root=`): unpack the new release next to the old one
 and start the server from it with the same site. On Linux, move the link
-(`sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.8 /opt/simweaver/junction`) and restart the
+(`sudo ln -sfn /opt/simweaver/simweaver-junction-0.14.9 /opt/simweaver/junction`) and restart the
 service; in Docker, build the new image and start it on the same volume; on Windows, stop the
 service, replace the program folder's contents (keep `simweaver-junction.exe` and its `.xml`) and
 start it. The site is not touched: the new release's FOM modules, SISO-REF-010, RPR table and web
@@ -726,6 +726,13 @@ datasource.standard = IEEE1516-2010
   datasource never creates it. `datasource.hla.fddtimeoutseconds` (default 15) is how long it
   waits for the FDD after the join. Classes added later by federates that join with more FOM
   modules are seen after the datasource is removed and created again.
+  - A class that appears more than once in the FDD is combined (0.14.9), as the RTI did: some
+    RTIs list a class once per FOM module that declares it. The log says which classes
+    (*FOM note: ... appears more than once*). Copies that contradict each other, such as the
+    same attribute with another datatype, are still an error.
+  - When the FDD cannot be read as a FOM, it is saved in the log folder as
+    `fdd-datasource-<name>.xml` (0.14.9), and the error names the file. The line numbers in
+    the error are lines in that file. It is replaced at the next failure of the same datasource.
 
   ```properties
   datasource.name     = Blue, FOM from the federation
@@ -734,6 +741,15 @@ datasource.standard = IEEE1516-2010
   datasource.hla.foms = dynamic
   datasource.hla.federation = Blue
   ```
+- **FOM modules that define the same datatype** (0.14.9): a datatype with the same name in
+  several modules must be defined the same way. A difference only in the names of the types it
+  is built on is accepted when those types encode the same way (the same size and byte order,
+  all the way down), and the first module's definition is kept. Typical case: RPR FOM v2 builds
+  `UnsignedInteger32` on its own `RPRunsignedInteger32BE`, because IEEE 1516-2010 has no unsigned
+  basic types, and another FOM builds it on `HLAinteger32BE` or a basic type of its own. The log
+  shows a *FOM note* for each such datatype, and says *signed vs unsigned* when one side is
+  signed. Load the module whose definition you want first. A real difference (another size or
+  byte order, other record fields) is still an error.
 - The folder is read again each time the configuration list is shown. New or changed files
   appear without a restart.
 

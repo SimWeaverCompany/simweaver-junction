@@ -85,6 +85,13 @@ public final class GatewayConfig implements Json.Writable {
         List<String> w = new ArrayList<String>(warnings);
         if (router != null) {
             w.addAll(router.getWarnings());
+            if (router.getKind() == RouterConfig.Kind.COMMS) {
+                for (String scope : router.getCommsJitterByEndpoint().keySet()) {
+                    if (endpoints == null || !endpoints.containsKey(scope)) {
+                        w.add("comms.audio.jittermaxms." + scope + ": the gateway has no endpoint '" + scope + "'");
+                    }
+                }
+            }
             for (String scope : router.getNameScopes()) {
                 EndpointConfig ep = endpoints == null ? null : endpoints.get(scope);
                 if (ep == null) {
@@ -95,6 +102,25 @@ public final class GatewayConfig implements Json.Writable {
             }
         }
         this.warnings = Collections.unmodifiableList(w);
+    }
+
+    /**
+     * The audio jitter buffer's maximum per endpoint (0.14.9; HLA Comms routers): the configured
+     * value, or the start's where it gives one.
+     *
+     * @param overrides endpoint id to ms from the start, or null
+     * @return endpoint id to ms (0 = off), every endpoint; empty for other routers
+     */
+    public Map<String, Integer> commsJitter(Map<String, Integer> overrides) {
+        Map<String, Integer> m = new LinkedHashMap<String, Integer>();
+        if (router == null || router.getKind() != RouterConfig.Kind.COMMS) {
+            return m;
+        }
+        for (EndpointConfig e : endpoints.values()) {
+            Integer o = overrides == null ? null : overrides.get(e.getId());
+            m.put(e.getId(), o != null ? o : router.commsJitterMs(e.getId(), e.getType()));
+        }
+        return m;
     }
 
     /** @return the id: the file name without {@code .junction.settings} */
@@ -184,6 +210,9 @@ public final class GatewayConfig implements Json.Writable {
             eps.add(e);
         }
         o.put("endpoints", eps);
+        if (router != null && router.getKind() == RouterConfig.Kind.COMMS) {
+            o.put("commsjitter", commsJitter(null));           // 0.14.9: configured, per endpoint
+        }
         o.put("router", router);
         o.put("autostart", autostart);
         o.put("errors", errors);

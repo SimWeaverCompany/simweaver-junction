@@ -9,6 +9,8 @@
      HLA / HLA Comms also: the LSD (RTI configuration name for HLA 4), prefilled
                  with the configured default; the other configured choices
                  are offered, and any other value can be typed (0.9.15).
+     HLA Comms routers: the audio jitter buffer's maximum per endpoint,
+                 prefilled with the configured value; 0 = off (0.14.9).
    Usage: Rift.junctionStart.open(gatewayConfig, onStarted)
    ============================================================ */
 
@@ -50,7 +52,7 @@
 					: isKafka(ep) ? 'A topic name is required: 1-249 letters, digits, ".", "_" and "-".'
 					: 'A federation name is required.');
 			markPicked(f);
-			ok = ok && good;
+			ok = ok && good && (!f.jitter || f.jitter.valid());
 		});
 		submitBtn.disabled = state.busy || !ok;
 		return ok;
@@ -161,6 +163,10 @@
 		f.reset = el('button.btn', { type: 'button', title: 'Use the configured value',
 			on: { click: function () { pick(f, String(ep.defaulttarget || '')); } } }, '↺ Config value');
 		if (ep.iscomms) { f.channels = el('div.jx-channel-list'); }
+		var jcfg = state.cfg && state.cfg.commsjitter;
+		if (jcfg && jcfg[ep.id] !== undefined && (!(isJ2j(ep) || isKafka(ep)) || jcfg[ep.id] > 0)) {
+			f.jitter = jitterBlock(ep, jcfg[ep.id], validate);
+		}
 		if (ep.ishla) {
 			f.lsd = lsdBlock(ep, function () {
 				ui.clear(f.list);                     // the federations listed were the other LSD's
@@ -180,6 +186,7 @@
 			f.msg,
 			f.list,
 			f.lsd ? f.lsd.root : null,
+			f.jitter ? f.jitter.root : null,
 			ep.iscomms ? el('div.subhead', null, [el('span.subhead-title', { text: 'Channels in this federation' }),
 				el('button.btn', { type: 'button', on: { click: function () { loadChannels(f); } } }, '⟳ List')]) : null,
 			f.channels || null
@@ -203,12 +210,17 @@
 			var f = state.inputs[ep.id];
 			if (f.lsd && f.lsd.changed()) { lsds[ep.id] = f.lsd.value(); }
 		});
+		var jitter = {};
+		(state.cfg.endpoints || []).forEach(function (ep) {
+			var f = state.inputs[ep.id];
+			if (f.jitter && f.jitter.changed()) { jitter[ep.id] = f.jitter.value(); }
+		});
 		state.busy = true;
 		submitBtn.disabled = true;
 		submitBtn.classList.add('busy');
 		submitBtn.textContent = 'Joining…';
 		ui.clear(result).appendChild(ui.loadingRow('Connecting the endpoints (HLA joins can take a while)…'));
-		jx.startGateway(state.cfg.id, targets, vars, instance, lsds).then(function (r) {
+		jx.startGateway(state.cfg.id, targets, vars, instance, lsds, jitter).then(function (r) {
 			finish();
 			close();
 			if (state.onStarted) { state.onStarted(r); }
@@ -441,6 +453,56 @@
 		};
 	}
 
+	/**
+	 * The audio jitter buffer of an endpoint of an HLA Comms router (0.14.9): its maximum in ms,
+	 * prefilled with the configured value; 0 = off. Only a changed value is sent. Shared with the
+	 * group dialog.
+	 * @param ep the endpoint of the configuration listing
+	 * @param configured the configured maximum (ms)
+	 * @param onChange called when the value changes
+	 * @param title optional label text
+	 * @returns {{root, value: function(): number, changed: function(): boolean, valid: function(): boolean}}
+	 */
+	var JITTER_LIMIT = 2000;
+	function jitterBlock(ep, configured, onChange, title) {
+		var dflt = Number(configured) || 0;
+		var id = 'jit-' + Math.random().toString(36).slice(2, 7);
+		var input = el('input.jx-jitter-input', { id: id, type: 'text', inputmode: 'numeric', maxlength: '4',
+			autocomplete: 'off', spellcheck: 'false', placeholder: '0 = off' });
+		input.value = String(dflt);
+		var unit = el('span.jx-jitter-unit', { text: 'ms' });
+		var msg = el('div.field-msg', { 'aria-live': 'polite' });
+		function raw() { return input.value.trim(); }
+		function valid() { return /^\d{1,4}$/.test(raw()) && Number(raw()) <= JITTER_LIMIT; }
+		function mark() {
+			var ok = valid();
+			input.classList.toggle('invalid', !ok);
+			msg.classList.toggle('err', !ok);
+			msg.textContent = ok ? (Number(raw()) === 0 ? 'Off: audio is passed on as it arrives.' : '')
+				: 'A whole number of milliseconds, 0-' + JITTER_LIMIT + ' (0 = off).';
+			input.classList.toggle('jx-changed', ok && Number(raw()) !== dflt);
+		}
+		input.addEventListener('input', function () { mark(); if (onChange) { onChange(); } });
+		var reset = el('button.btn', { type: 'button', title: 'Use the configured value',
+			on: { click: function () { input.value = String(dflt); mark(); if (onChange) { onChange(); } } } }, '↺ Config value');
+		var root = el('div.jx-lsd-block.jx-jitter-block', null, [
+			el('label.field-label', { 'for': id }, [
+				el('span', { text: title || ('Audio jitter buffer · ' + (ep.name || ep.id) + ' · max') })
+			]),
+			el('div.field-row', null, [input, unit, reset]),
+			msg,
+			el('p.hint', { text: 'Audio into this endpoint is held at most this long and sent on evenly, so latency spikes '
+				+ 'do not chop it; the delay adapts to the link. 0 = off. Configured: ' + (dflt ? dflt + ' ms' : 'off') + '.' })
+		]);
+		mark();
+		return {
+			root: root,
+			value: function () { return Number(raw()); },
+			changed: function () { return valid() && Number(raw()) !== dflt; },
+			valid: valid
+		};
+	}
+
 	/** Runs a variable's Discover and shows what it found as buttons that fill the field. */
 	function discoverInto(f, discover, onChange) {
 		var token = f.discToken = (f.discToken || 0) + 1;
@@ -556,5 +618,5 @@
 		return m && groups[name] ? m[groups[name]] : null;
 	}
 
-	Rift.junctionStart = { open: open, variableDiscovery: variableDiscovery, valueIn: valueIn, close: close, variablesBlock: variablesBlock, instanceBlock: instanceBlock, lsdBlock: lsdBlock };
+	Rift.junctionStart = { open: open, variableDiscovery: variableDiscovery, valueIn: valueIn, close: close, variablesBlock: variablesBlock, instanceBlock: instanceBlock, lsdBlock: lsdBlock, jitterBlock: jitterBlock };
 })(window, document);

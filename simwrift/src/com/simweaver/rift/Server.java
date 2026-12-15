@@ -325,6 +325,8 @@ public class Server {
 
         // Logging
         String mainLogDir = logPath.toString();
+        // 0.14.9: an FDD from the federation that cannot be read as a FOM is saved here
+        com.simweaver.common.hla.session.DynamicFom.setFailedFddFolder(logPath);
         try {
             ConsoleTee.install(logPath, "simwjunction", 1024 * 1024, 5, false);
         } catch (IOException e) {

@@ -145,7 +145,7 @@ public class RiftFederateHla4 extends NullFederateAmbassador implements DataSour
                     joinedAs = rtIambassador.joinFederationExecution(config.getHlaFederateType(), effectiveFederation);
                 }
                 String fdd = readFdd();
-                iem = com.simweaver.common.hla.session.DynamicFom.toModel(fdd, true);
+                iem = com.simweaver.common.hla.session.DynamicFom.toModel(fdd, true, "datasource-" + name);
                 LOG.info("Datasource " + name + ": FOM taken from federation " + effectiveFederation + " (FDD "
                         + com.simweaver.common.hla.session.DynamicFom.fingerprint(fdd) + ", " + iem.getObjectClasses().size()
                         + " object classes" + com.simweaver.common.hla.session.DynamicFom.formatNote(fdd, true)
@@ -170,6 +170,7 @@ public class RiftFederateHla4 extends NullFederateAmbassador implements DataSour
                 joinedAs = rtIambassador.joinFederationExecution(config.getHlaFederateType(),effectiveFederation,config.getHlafoms().toArray(new String[0]));
             }
             }
+            com.simweaver.common.iem.FomWarnings.log(LOG, "Datasource " + name, iem);   // 0.14.9
             binding = Hla4Binding.bind(iem,rtIambassador);
 
             // pubsub and class handles

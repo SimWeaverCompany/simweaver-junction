@@ -155,6 +155,25 @@ public final class LsdSelfTest {
             code = e.getCode();
         }
         check("group: a gateway that is not in the group", "LSD_INVALID".equals(code));
+        // 0.14.9: an audio jitter buffer only for an HLA Comms router
+        code = null;
+        try {
+            m.start("pair", new LinkedHashMap<String, String>(), new LinkedHashMap<String, String>(), "9", null,
+                    java.util.Collections.singletonMap("a", 200));
+        } catch (GatewayException e) {
+            code = e.getCode() + " " + e.getMessage();
+        }
+        check("jitter: refused for a gateway without an HLA Comms router (" + code + ")",
+                code != null && code.startsWith("JITTER_INVALID") && code.contains("no HLA Comms router"));
+        code = null;
+        try {
+            Map<String, Map<String, Integer>> gj = new LinkedHashMap<String, Map<String, Integer>>();
+            gj.put("nope", java.util.Collections.singletonMap("a", 100));
+            m.startGroup("G", new LinkedHashMap<String, String>(), "8", null, gj);
+        } catch (GatewayException e) {
+            code = e.getCode();
+        }
+        check("jitter: group, a gateway that is not in the group", "JITTER_INVALID".equals(code));
         m.shutdown();
     }
 

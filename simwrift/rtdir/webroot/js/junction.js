@@ -216,6 +216,7 @@
 		p.lib = el('span.jx-ep-lib');
 		p.fom = el('span.jx-ep-fom', { hidden: true });
 		p.lsd = el('span.jx-ep-lsd', { hidden: true });
+		p.jitter = el('span.jx-ep-lsd', { hidden: true });
 		p.cdis = el('span.jx-ep-cdis', { hidden: true });
 		p.notice = el('div.jx-ep-msg.warn', { hidden: true });
 		p.msg = el('div.jx-ep-msg', { hidden: true });
@@ -237,7 +238,7 @@
 					el('span.jx-ep-id', { text: ep.id }),
 					p.state
 				]),
-				el('div.jx-ep-line', null, [p.target, p.lib, p.lsd, p.fom, p.cdis]),
+				el('div.jx-ep-line', null, [p.target, p.lib, p.lsd, p.jitter, p.fom, p.cdis]),
 				el('div.jx-ep-line.jx-ep-traffic', null, [
 					el('span.jx-arrow', { text: '▼ IN' }), p.rateIn,
 					el('span.jx-arrow', { text: '▲ OUT' }), p.rateOut,
@@ -383,6 +384,12 @@
 			p.lsd.textContent = ep.lsd === undefined ? '' : 'LSD ' + (ep.lsd || '(RTI default)') + (ep.lsdoverridden ? ' ✎' : '');
 			p.lsd.title = ep.lsdoverridden ? 'Chosen at the start (not the configured default)' : 'The configured default';
 			p.lsd.classList.toggle('chosen', !!ep.lsdoverridden);
+			p.jitter.hidden = !(ep.commsjitterms > 0) && !ep.commsjitteroverridden;
+			p.jitter.textContent = p.jitter.hidden ? '' : 'JITTER ' + (ep.commsjitterms > 0 ? '≤' + ep.commsjitterms + ' ms' : 'off')
+				+ (ep.commsjitteroverridden ? ' ✎' : '');
+			p.jitter.title = 'Audio jitter buffer for HLA Comms audio sent into this endpoint: at most this much delay'
+				+ (ep.commsjitteroverridden ? ' (chosen at the start)' : ' (configured)');
+			p.jitter.classList.toggle('chosen', !!ep.commsjitteroverridden);
 			p.fom.hidden = !ep.dynamicfom;
 			p.fom.textContent = ep.dynamicfom ? 'FOM: FEDERATION' : '';
 			p.fom.title = ep.fom || '';
@@ -448,6 +455,21 @@
 					el('span.k', { text: kv[0] }), el('span.v', { text: count(kv[1] || 0) })
 				]));
 			});
+		// 0.14.9: the audio jitter buffers, per destination endpoint
+		Object.keys(t.jitter || {}).forEach(function (ep) {
+			var j = t.jitter[ep] || {};
+			var bad = (j.underruns || 0) + (j.dropped || 0) > 0;
+			n.stats.appendChild(el('span.jx-stat' + (bad ? '.warn' : ''), {
+				title: 'Audio jitter buffer into ' + ep + ': delay now ' + (j.targetms || 0) + ' ms of at most ' + (j.maxms || 0)
+					+ ' ms; ' + count(j.streams || 0) + ' streams playing; ' + count(j.frames || 0) + ' frames sent; '
+					+ count(j.underruns || 0) + ' underruns (ran dry: the delay grew); ' + count(j.dropped || 0)
+					+ ' frames dropped (later than the maximum)'
+			}, [
+				el('span.k', { text: 'JITTER ' + ep }),
+				el('span.v', { text: (j.targetms || 0) + '/' + (j.maxms || 0) + ' ms' + (bad ? ' · ' + count(j.underruns || 0) + '↓ '
+					+ count(j.dropped || 0) + '✕' : '') })
+			]));
+		});
 		if (t.mode === 'messages') {                  // comms.mode=messages: channels watched read-only, or none
 			n.stats.appendChild(el('span.jx-stat.note', null, [el('span.k', { text: 'MODE' }),
 				el('span.v', { text: t.trackchannels ? 'MESSAGES · BY NAME' : 'MESSAGES · BY UUID' })]));
@@ -601,6 +623,18 @@
 				? 'messages only, channels ' + (r.commstrackchannels ? 'by name' : 'by UUID') : 'full') + ' · ' + (r.commsmessages || []).join(', ')) });
 			if (r.commsmode !== 'messages' || r.commstrackchannels) { rows.push({ label: 'CHANNELS', node: ui.valueNode(r.commschannels) }); }
 			if (r.commsradioendpoint) { rows.push({ label: 'RADIO TO', node: ui.valueNode(r.commsradioendpoint) }); }
+			// 0.14.9: the audio jitter buffers, endpoints grouped by their maximum
+			var byMs = {};
+			Object.keys(cfg.commsjitter || {}).forEach(function (id) {
+				var ms = cfg.commsjitter[id];
+				if (ms > 0) { (byMs[ms] = byMs[ms] || []).push(id); }
+			});
+			var jt = Object.keys(byMs).map(function (ms) { return byMs[ms].join(', ') + ' ≤' + ms + ' ms'; });
+			if (jt.length) {
+				rows.push({ label: 'AUDIO JITTER', node: el('span', { text: jt.join(' · '),
+					title: 'Audio jitter buffer (comms.audio.jittermaxms): HLA Comms audio into these endpoints is held at most this long '
+						+ 'and sent on evenly. It can be changed at the start.' }) });
+			}
 		}
 		var problems = [];
 		(cfg.errors || []).forEach(function (e) { problems.push(el('li.err', { text: e })); });

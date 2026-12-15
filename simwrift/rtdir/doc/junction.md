@@ -6,7 +6,7 @@ has its own page (`junction.html`, linked from Rift's top bar) and REST API (`/a
 [junction-rest-api.md](junction-rest-api.md)). Every endpoint of every gateway also appears in
 Rift's datasource list, so you can **Inspect** what a federation sees.
 
-Version 0.14.8. Java 11, no libraries apart from the HLA RTIs (Kafka included: Junction has its own Kafka client).
+Version 0.14.9. Java 11, no libraries apart from the HLA RTIs (Kafka included: Junction has its own Kafka client).
 
 **Junction** is the product (the page, the API, Rift's `junction.*` server settings); a **junction
 configuration** is one gateway (a `*.junction.settings` file in `etc/junctions`, with its `junction.*`
@@ -212,6 +212,8 @@ An HLA endpoint (`ieee1516-2010`, `ieee1516-2025`, `ieee1516-2025-fedpro`) with 
 
 - **The federation must exist, unless `endpoint.hla.createfoms` names FOM files** (0.9.21). Without them the endpoint has no FOM to create a federation with (`createfederation` is ignored), and the start fails with a message saying what to do: start the gateway after the federation's first federate, or name the files. With them, the endpoint joins a running federation as before; only when it is missing does it create it with those files (and `endpoint.hla.createfederation=false` still forbids that). Either way the model is then built from the federation's FDD.
 - **Compatibility with `createfoms`.** The configuration's **Compatibility** compiles a dynamic endpoint's routes from its `createfoms` files, when it has them.
+- **A class that appears more than once in the FDD** (0.14.9) is combined, as the RTI did: some RTIs list a class once per FOM module that declares it. The log names the classes (*FOM note: ... appears more than once*). Copies that contradict each other, such as the same attribute with another datatype, are still an error.
+- **An FDD that cannot be read** (0.14.9) is saved in the log folder as `fdd-endpoint-<endpoint>.xml` (`fdd-probe-<federation>.xml` from the start dialog's channel list), and the error names the file: the line numbers in the error are lines in that file.
 - **The FDD is read once, at the start.** When a federate later joins with more modules, the federation's FDD grows. The endpoint notices it and the page shows *The federation's FDD has changed …* on the endpoint, but it keeps routing with the model it started with. Restart the gateway to take in the new classes.
 - **RPR v2 or v3** is recognised from the classes in the FDD (as it is for FOM files whose names do not tell), so RPR conversion (section 8) works for dynamic endpoints too. The page and the API show where the FOM came from: *from the federation: FDD 7a6e65c9531f, RPR v2 recognised from its classes*.
 - On a reconnect (`endpoint.hla.reconnect`) the FDD is watched again; the model stays the one from the start.
@@ -219,6 +221,10 @@ An HLA endpoint (`ieee1516-2010`, `ieee1516-2025`, `ieee1516-2025-fedpro`) with 
 - DIS endpoints cannot be `dynamic`. HLA Comms endpoints are `dynamic` unless they name FOM files (section 6).
 
 Samples: the kits `endpoints/hla3-dynamic-fom.endpoint.settings` (federation `Blue`) and `endpoints/hla4-dynamic-fom.endpoint.settings` (federation `Green`), and the gateway `hla3-hla3-dynamic-fom.junction.settings`.
+
+### FOM modules that define the same datatype
+
+A datatype with the same name in several FOM modules (or in an FDD) must be defined the same way. Since 0.14.9 a difference only in the names of the types it is built on (a simple or enumerated type's representation, an array's element type, a record's field types, a variant's discriminant type) is accepted when those types encode the same way: the same size and byte order, all the way down. The first module's definition is kept, and the log shows a *FOM note* for it, with *signed vs unsigned* when one side is signed and the other not. The typical case is RPR FOM v2, which builds `UnsignedInteger32` and its relatives on its own `RPRunsignedInteger32BE` (IEEE 1516-2010 has no unsigned basic types), loaded with a FOM that builds them on `HLAinteger32BE` or on a basic type of its own. List the module whose definition you want first. Another size or byte order, other record fields or another encoding is still an error.
 
 ---
 
@@ -413,6 +419,9 @@ An HLA Comms federation that is not running, with neither set, fails the start w
 | `comms.audio.pcmbyteorder` | `little` | Byte order of HLA Comms PCM16 |
 | `comms.audio.rprencoding` | `pcm16be` | HLA Comms audio sent as RPR: `pcm16be` (DIS 4), `pcm16le` (100), `mulaw` (1) |
 | `comms.audio.rprsamplerate` | the HLA Comms rate | Resampled to this rate when sent as RPR |
+| **Audio jitter buffer** (0.14.9) | | |
+| `comms.audio.jittermaxms` | `0` (off) | Audio sent into an endpoint is held at most this long (ms, up to 2000) and sent on at an even pace (see *Audio jitter buffer* below). Applies to every endpoint into a federation or a DIS network; not to J2J and Kafka endpoints |
+| `comms.audio.jittermaxms.<endpoint>` | | The same for audio sent into that endpoint (any type); `0` turns it off there |
 
 **Mapped channels the receiver lacks.** When `comms.channelmap` maps a channel to a name the receiving federation does not have, the gateway registers a channel with that name there (`comms.createmappedchannels=true`, the default):
 
@@ -482,6 +491,26 @@ The radio bridge works in this mode too:
 - The gateway sends with a sender UUID of its own, without a Client object behind it. Check that your HLA Comms version plays audio from an unknown sender.
 
 The page shows "MESSAGES · BY NAME" (with the channel tables) or "MESSAGES · BY UUID".
+
+### Audio jitter buffer
+
+When HLA Comms audio crosses a network whose latency spikes (a WAN, a satellite link, two Junctions over J2J), the audio is usually not lost, only late: frames pile up during the spike and then arrive as a burst. Clients hear a gap and then lose part of the burst, which sounds chopped. The jitter buffer (0.14.9) holds the audio for an endpoint briefly and sends it on at the pace of the audio itself.
+
+```properties
+comms.audio.jittermaxms=200             # every endpoint into a federation or DIS network
+comms.audio.jittermaxms.remote=350      # audio into endpoint "remote": a worse link
+comms.audio.jittermaxms.local=0         # none into endpoint "local"
+```
+
+- **Where it applies.** To audio the gateway *sends into* an endpoint: HLA Comms audio and radio messages between HLA Comms endpoints, HLA Comms audio sent as RPR / DIS radio audio, and RPR / DIS radio audio sent into HLA Comms channels. Put it on the side behind the jittery network: with two Junctions over J2J, on the receiving Junction (the default leaves J2J and Kafka endpoints out); with one Junction and a remote federation, on the endpoint into the local federation. Text and image messages are never held.
+- **One buffer per stream:** one sender in one channel, or one radio transmitter. A frame's length comes from the audio: the byte count for PCM16 (at `comms.audio.samplerate`), the packet's own header for Opus, `SampleCount` / `SampleRate` for RPR audio. A frame whose length cannot be told counts as 20 ms.
+- **Adaptive.** A transmission starts with a 40 ms pre-buffer (less if the maximum is less). When the buffer runs dry within a transmission, it pauses and refills before it goes on (one longer pause instead of many short gaps), and the next frames wait longer: the delay grows by how long it ran dry, up to the maximum. A transmission of 2 s or more without running dry lowers the delay by 10 ms for the next one. The delay never builds up across transmissions: a pause longer than the maximum plus 200 ms ends a transmission and the next one starts with its pre-buffer.
+- **The maximum is kept.** Audio that would wait longer than the maximum is dropped, oldest first, and counted.
+- **Order.** Frames are never reordered. HLA Comms audio carries no sequence number; over reliable transport (HLA, J2J) it arrives in order anyway.
+- **The radio bridge.** The transmitter keys on when the first frame arrives and stays *transmitting* until `comms.radio.hangtimems` after the last frame is sent, so it does not drop while audio is still held.
+- **At the start.** The **Start** dialog shows the maximum of each endpoint, prefilled with the configured value, and takes another for this run (0 = off); **Start group** has the same for every HLA Comms gateway of the group, folded away. Only a changed value is sent (REST: `jitter`, junction-rest-api.md).
+- **On the page.** A running endpoint shows `JITTER ≤200 ms` (✎ when chosen at the start). The router's counters show, per endpoint, the delay now and the maximum (`JITTER b 60/200 ms`), and in the tooltip the streams playing, frames sent, underruns (times it ran dry) and frames dropped; amber when there were underruns or drops. A configuration card shows `JITTER 200 MS` on each endpoint that has one.
+- **Choosing the maximum.** It is the most delay a speaker can get, and only when the link is bad: on a calm link the delay stays near 40 ms. Start with the longest spike you want to ride out (e.g. 200 ms). Underruns mean spikes longer than the current delay (it grows by itself up to the maximum); drops mean bursts longer than the maximum.
 
 ---
 
@@ -894,7 +923,8 @@ endpoint.kafka.topic=
    - J2J sessions and Kafka topics (**Discover**);
    - HLA Comms channels;
    - group variables, when the gateway uses any;
-   - the LSD of each HLA endpoint (section 4, *LSD choices*).
+   - the LSD of each HLA endpoint (section 4, *LSD choices*);
+   - the audio jitter buffer's maximum of each endpoint of an HLA Comms gateway (section 6, *Audio jitter buffer*).
 3. **Kits**: the endpoint and router kits.
 
 **The log** (0.9.22) has an event for every gateway and group started, refused or stopped, and for every HLA endpoint that lost its RTI connection or joined again, with who asked for it (`by=` the client's address, `autostart` or `shutdown`): `gateway.started`, `gateway.startfailed`, `gateway.stopped`, `group.started`, `group.stopped`, `endpoint.connectionlost`, `endpoint.reconnected`. With `syslog.enabled=true` the log goes to a syslog server too. See the Rift guide, section 2.7.
@@ -907,6 +937,7 @@ endpoint.kafka.topic=
 
 - **HLA Comms** behaviour with mirrored clients and foreign `SenderUUID`s, the PCM16 byte order and the sample rate are not documented in the FOM. Verify them against your HLA Comms version (`comms.audio.*`).
 - **Opus** is passed through, not decoded.
+- **The audio jitter buffer** (section 6) paces audio on the gateway; the HLA Comms clients have buffers of their own. Verify with your HLA Comms version how its clients play audio that arrives evenly after a pause, and pick the maximum by listening across the real link.
 - No time management, no ownership transfer, no DDM regions.
 - DIS 7-only data that RPR v2 has no place for (e.g. variable parameter separation records) is not passed on (the PDU relay passes it).
 - **C-DIS:** the codec follows SISO-STD-023-2024 and was checked against bit vectors of the dis-rs implementation, but not yet against another C-DIS product on a network. Known differences of dis-rs 0.4 from the standard (so PDUs of these types will not decode between the two): its Detonation PDU has a fourth field present flag (explosion descriptor), and its EE PDU writes the site/application pair count and index in 5 and 4 bits (the standard: 6 and 6).
@@ -939,7 +970,7 @@ Built with `build.sh`; each prints `N checks, 0 failures`. The test RTIs (`faker
 | `com.simweaver.rift.InfraBridgeSelfTest` | Infra end to end (class path test RTI, `fakerti-1516e.jar` on the class path): a gateway with HLA 1516-2010, 1516-2025 and DIS 7 endpoints and a Rift datasource; the items, the MOM's federates, rates, traffic per producer, publications and subscriptions, a DIS exercise's senders, a DIS entity already sending when the gateway starts, items going when their sources stop |
 | `com.simweaver.junction.ProvideForwardSelfTest` | Provide requests the cache cannot answer: only the missing attributes asked of the origin, its answer reaching the requester, cached attributes not asked again, the interval, `router.provide.forward=false`, the counter |
 | `com.simweaver.junction.DisBridgeSelfTest` | HLA ⇄ DIS 7 over UDP: entities, ids, heartbeat, radio and audio, fire both ways, timeout, own-echo suppression; emitter systems, radar and jammer beams both ways (names, references, values, beams switched off, systems removed, heartbeats); IFF transponders and designators both ways; Link 16 (`JTIDSMessageRadioSignal`) both ways; a DIS entity whose name is taken in HLA (`1-2-3@dis`), with fire references following it both ways; an emitter heard before the gateway's router declared is bridged after it (0.12.2) |
-| `com.simweaver.junction.CommsBridgeSelfTest` | Two HLA Comms federations + DIS radio: channel remapping and renaming, client mirroring, lobby, radio bridge both ways with resampling; messages-only mode (no objects, UUID map, radio by UUID); the lobby only (`comms.channels=none`: lobby audio, text and images pass, a known and an unseen channel do not) |
+| `com.simweaver.junction.CommsBridgeSelfTest` | Two HLA Comms federations + DIS radio: channel remapping and renaming, client mirroring, lobby, radio bridge both ways with resampling; messages-only mode (no objects, UUID map, radio by UUID); the lobby only (`comms.channels=none`: lobby audio, text and images pass, a known and an unseen channel do not); the audio jitter buffer (0.14.9: a burst paced into HLA Comms and onto DIS radio, the start's value, the report) |
 | `com.simweaver.junction.CommsSettingsSelfTest` | The HLA Comms settings (0.14.1): endpoint standard, router kind, `comms.*` and `junction.comms.*` keys, which setting wins, the JSON names, every delivered HLA Comms sample (no RTI needed) |
 | `com.simweaver.rift.SiteFoldersSelfTest` | The program folder and the site folder (0.14.5): finding the program, `root` / `JUNCTION_SITE`, the settings files and `etcdir`, making a new site, paths relative to the site, delivered files found in the site first (FOMs, SISO-REF-010, the RPR table, overlays) and the notice for copies, the HTTPS key store; real servers from a program folder laid out as the release: the simple way twice (the second start changes nothing), a site with `--init`, the lock, `--health`, a tree from before 0.14.5. Replaces `SettingsFoldersSelfTest` |
 | `com.simweaver.junction.GroupSelfTest` | Groups and group variables; instances of a group and of a single gateway: names, refusals, listings, stop per instance, completing an instance; variable descriptions (labels only, merged per group, warnings); the log events of starts, refusals and stops with who asked |
@@ -948,6 +979,8 @@ Built with `build.sh`; each prints `N checks, 0 failures`. The test RTIs (`faker
 | `com.simweaver.junction.IffBridgeSelfTest` | IFF modes RPR v2 ⇄ v3 (attributes ⇄ IFFData objects) both ways, and DIS IFF PDUs ⇄ an RPR v3 federation |
 | `com.simweaver.junction.NetnEnrichSelfTest` | NETN properties (0.12.0): settings and the delivered sample; RPR v2 → NETN on the test RTI: stable UniqueIds (the same after a restart), Callsign from the Marking and its changes, an empty Marking, the radio's UniqueId, a NETN object keeping its own, random UUIDs, `BaseEntity.*` only, Callsign off, off by default |
 | `com.simweaver.junction.NamingSelfTest` | Name templates: tokens, cutting to a length, the settings and their mistakes; an HLA ⇄ HLA gateway renaming in one direction, references in a simple attribute, an array, a record and interaction parameters both ways; the same names after a restart, also for objects that existed before the gateway started |
+| `com.simweaver.junction.router.audio.JitterBufferSelfTest` | The audio jitter buffer (0.14.9): pre-buffer and pacing, a latency spike (one underrun, the delay grows, the same spike again is ridden out), a burst beyond the maximum (oldest dropped), transmissions (a pause is not an underrun, a clean transmission lowers the delay), unknown frame lengths, streams and endpoints apart, the player thread, the settings |
+| `com.simweaver.common.iem.FomMergeSelfTest` | Merge leniency (0.14.9): RPR v2's `UnsignedInteger32` against one on `HLAinteger32BE` (accepted, signed vs unsigned noted, the first kept, either order) or on an unsigned basic type of the FOM's own; another size or byte order still an error; switched off; records and enumerations; a class repeated in an FDD combined (nested and repeated roots too), copies that contradict each other an error; the FDD saved when it cannot be read |
 | `com.simweaver.junction.DynamicFomSelfTest` | FOM from the federation: decoding `HLAunicodeString`, building models from a 1516-2010 and a merged 1516-2025 FDD, RPR v2 recognised from the classes, the settings and their mistakes; the FDD read in its own format (a 1516-2025 FDD for a 1516-2010 federate); an RTI's FDD whose MIM copy differs from the standard (read, a warning), while two of your own modules that disagree are still an error; HLA 3 and HLA 4 gateways with both endpoints `dynamic`, and an HLA 3 gateway on an RTI that reports 1516-2025 FDDs: bridging, the FOM source in the API, the notice when a federate joins with more modules, a missing federation |
 | `com.simweaver.junction.LsdSelfTest` | LSD choices: the setting's form, group variables in it, the default, another choice, a typed value, the RTI default, mistakes; the test RTI refuses one LSD to show which one an endpoint connects with; group starts with LSDs per gateway; Inspect with the endpoint's LSD |
 | `com.simweaver.common.dis.cdis.CdisSelfTest` | C-DIS (SISO-STD-023-2024): bit packing, every VARINT size and its boundaries, custom floats, the header bit by bit, markings, world coordinates; all 22 PDU types DIS 7 → C-DIS → DIS 7 byte for byte at C-DIS precision (EE with shared lists, IFF layers 1 to 5, transmitter with a beam antenna pattern, variable datums, VP records); arbitrary entity states within precision, clamping; partial updates of all five stateful PDUs (unchanged, changed, full update period, last update, a field falling out of use, waiting for a full update, timeouts); datagrams with several bit-packed PDUs and unknown ones; errors; bit vectors of the independent dis-rs implementation |

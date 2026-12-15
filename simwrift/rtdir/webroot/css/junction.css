@@ -351,6 +351,10 @@ a.btn.jx-inspect { display: inline-block; font-family: var(--mono); border: 1px 
 .jx-lsd-row { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
 input.jx-changed { border-color: var(--amber); }
 
+/* ---------- audio jitter buffer (0.14.9) ---------- */
+.field-row input.jx-jitter-input { flex: 0 0 7em; width: 7em; min-width: 0; font-family: var(--mono); }
+.jx-jitter-unit { align-self: center; color: var(--fg-dim); font-family: var(--mono); font-size: 11px; margin-right: 4px; }
+
 /* ---------- group variable descriptions (0.9.16) ---------- */
 .jx-var-desc { text-transform: none; letter-spacing: 0.02em; color: var(--fg); }
 .jx-var-name { font-family: var(--mono); font-size: 10px; }

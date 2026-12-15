@@ -101,6 +101,16 @@ public final class ExtensionChain implements IemRouter.Extension {
     }
 
     @Override
+    public boolean hold(Endpoint s, Endpoint d, int destinationClass, int[] parameters, byte[][] values, byte[] tag) {
+        for (IemRouter.Extension x : active) {
+            if (x.hold(s, d, destinationClass, parameters, values, tag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
     public boolean registered(Endpoint d, long gwId, long key, String name) {
         boolean mine = false;
         for (IemRouter.Extension x : active) {

@@ -245,6 +245,7 @@ public final class CommsBridgeSelfTest {
         createMapped(lib, tm, tc, talkFom, jar3, true);
         lobbyOnly(lib, tm, tc, talkFom, jar3);
         dynamicTalk(lib, tm, tc, talkFom, jar3);
+        jitter(lib, tm, tc, talkFom, rpr2, jar3);
         System.out.println(checks + " checks, " + failures + " failures");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -631,6 +632,137 @@ public final class CommsBridgeSelfTest {
         com.simweaver.junction.config.RouterConfig rc = new com.simweaver.junction.config.RouterConfig("x", q, "x", dir);
         check("lobby only: 'none' with other entries, and a channel map, are warned about " + rc.getWarnings(),
                 rc.isTalkLobbyOnly() && rc.getWarnings().size() == 2);
+    }
+
+    /**
+     * 0.14.9: the audio jitter buffer. A burst of 10 frames of 20 ms (200 ms) from A reaches B (the
+     * start's 250 ms) in order and paced, not at once; the DIS radio (the configured 150 ms) gets the
+     * last 8, paced: the 2 oldest are later than its maximum.
+     */
+    private static void jitter(RtiLibrary lib, InformationExchangeModel tm, HlaCodec tc, String talkFom, String rpr2, File jar3)
+            throws Exception {
+        int gatewayPort = freePort();
+        DatagramSocket sim = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        sim.setSoTimeout(200);
+        Fed a = new Fed(lib, "TalkJA", "JA", talkFom);
+        Fed b = new Fed(lib, "TalkJB", "JB", talkFom);
+        byte[] ua = uuid(0x61);
+        byte[] ca = uuid(0x6A);
+        byte[] cb = uuid(0x6B);
+        a.publishObject(CLIENT, "ClientJA", tc, tm, map("UUID", HValue.ofBytes(ua), "Id", HValue.ofText("ja"), "Status", HValue.ofInt(1)));
+        a.publishObject(VOICE, "Net1-JA", tc, tm, map("UUID", HValue.ofBytes(ca), "Name", HValue.ofText("Net1"),
+                "Description", HValue.ofText("")));
+        b.publishObject(VOICE, "Net1-JB", tc, tm, map("UUID", HValue.ofBytes(cb), "Name", HValue.ofText("Net1"),
+                "Description", HValue.ofText("")));
+        for (Fed f : new Fed[] {a, b}) {
+            f.subscribeMessages(tm);
+            f.s.publishInteractionClass(f.s.interactionClass(MSG_AUDIO));
+        }
+        File dir = Files.createTempDirectory("junction-jitter-test").toFile();
+        File junctions = new File(dir, "etc/junctions");
+        junctions.mkdirs();
+        SimwProperties p = new SimwProperties();
+        p.set("junction.name", "Comms jitter");
+        p.set("junction.endpoints", "a;b;radio");
+        for (String[] e : new String[][] {{"a", "TalkJA"}, {"b", "TalkJB"}}) {
+            p.set("junction.endpoint." + e[0] + ".standard", "comms");
+            p.set("junction.endpoint." + e[0] + ".hla.foms", talkFom);
+            p.set("junction.endpoint." + e[0] + ".hla.federation", e[1]);
+            p.set("junction.endpoint." + e[0] + ".hla.rtijar", jar3.getPath());
+        }
+        p.set("junction.endpoint.radio.standard", "dis7");
+        p.set("junction.endpoint.radio.hla.foms", rpr2);
+        p.set("junction.endpoint.radio.dis.interface", "127.0.0.1");
+        p.set("junction.endpoint.radio.dis.port", String.valueOf(gatewayPort));
+        p.set("junction.endpoint.radio.dis.sendaddress", "127.0.0.1:" + sim.getLocalPort());
+        p.set("junction.router.kind", "comms");
+        p.set("junction.comms.radio.endpoint", "radio");
+        p.set("junction.comms.radio.map.Net1", String.valueOf(NET1_HZ));
+        p.set("junction.comms.audio.samplerate", "16000");
+        p.set("junction.comms.audio.jittermaxms", "150");
+        p.set("junction.comms.audio.jittermaxms.nosuch", "100");
+        GatewayConfig gc = new ConfigLoader(junctions, dir).gateway(new File(junctions, "jitter.junction.settings"), p);
+        check("jitter: config valid, the unknown endpoint warned about " + gc.getWarnings(), gc.isValid()
+                && String.join(" ", gc.getWarnings()).contains("comms.audio.jittermaxms.nosuch"));
+        Map<String, Integer> conf = gc.commsJitter(null);
+        check("jitter: configured per endpoint " + conf, conf.get("a") == 150 && conf.get("b") == 150 && conf.get("radio") == 150);
+        Gateway gw = new Gateway(gc, Collections.<String, String>emptyMap(), dir, null)
+                .withCommsJitter(Collections.singletonMap("b", 250));
+        gw.start();
+        check("jitter: running", gw.getState() == Gateway.State.RUNNING);
+        String state = Json.toJson(gw.toJson());
+        check("jitter: the gateway shows each endpoint's maximum, b's as chosen at the start",
+                state.contains("\"commsjitterms\":250,\"commsjitteroverridden\":true")
+                        && state.contains("\"commsjitterms\":150,\"commsjitteroverridden\":false"));
+        Thread.sleep(500);                                   // the channels are seen
+        List<Long> sigAt = Collections.synchronizedList(new ArrayList<Long>());
+        Thread reader = new Thread(() -> {                   // the DIS side, timed as it arrives
+            long until = System.currentTimeMillis() + 2500;
+            try {
+                while (System.currentTimeMillis() < until) {
+                    if (pduFrom(sim, DisPduHeader.SIGNAL, 300) != null) {
+                        sigAt.add(System.nanoTime());
+                    }
+                }
+            } catch (Exception e) {
+                // the test fails on the counts
+            }
+        });
+        reader.start();
+        int n = 10;
+        for (int i = 0; i < n; i++) {
+            short[] frame = new short[320];                  // 20 ms at 16 kHz
+            frame[0] = (short) (i + 1);
+            a.sendAudio(tm, tc, ua, ca, le(frame), 2);
+        }
+        List<Long> at = new ArrayList<Long>();
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < n; i++) {
+            Map<String, byte[]> m = b.takeInteraction(MSG_AUDIO, 3000);
+            if (m == null) {
+                break;
+            }
+            at.add(System.nanoTime());
+            HValue content = tc.decode(tm.getClassParameter(MSG_AUDIO, "AudioContent").getDataType(), m.get("AudioContent"));
+            byte[] au = content.field("Audio").asBytes();
+            order.add((au[1] << 8) | (au[0] & 0xFF));
+        }
+        check("jitter: B gets all " + n + " frames, in order " + order, order.size() == n && order.equals(range(1, n)));
+        if (at.size() == n) {
+            long span = (at.get(n - 1) - at.get(0)) / 1_000_000;
+            check("jitter: paced, about 180 ms from first to last (" + span + " ms)", span >= 140 && span <= 400);
+        }
+        reader.join();
+        int got = sigAt.size();
+        // the frames that came before the transmitter was registered are held and come as a burst:
+        // what is more than 150 ms of it is dropped, so 8 to 10 frames get through
+        check("jitter: the radio gets 8-10 of the frames, at most 150 ms behind (" + got + ")", got >= 8 && got <= n);
+        if (got >= 2) {
+            long span = (sigAt.get(got - 1) - sigAt.get(0)) / 1_000_000;
+            check("jitter: paced on the radio too (" + span + " ms for " + got + " frames)",
+                    span >= (got - 1) * 20 - 40 && span <= (got - 1) * 20 + 200);
+        }
+        Thread.sleep(1200);                                  // the report is refreshed once a second
+        String report = Json.toJson(gw.getRouter().objects().toJson());
+        System.out.println("jitter report: " + report);
+        check("jitter: the report has every endpoint with a buffer: b 10 frames, the radio what it sent and dropped, a none yet",
+                report.contains("\"b\":{\"maxms\":250,\"streams\":0,\"targetms\":40,\"depthms\":0,\"frames\":10,\"underruns\":0,\"dropped\":0")
+                        && report.contains("\"radio\":{\"maxms\":150,\"streams\":0,\"targetms\":40,\"depthms\":0,\"frames\":" + got
+                                + ",\"underruns\":0,\"dropped\":" + (n - got))
+                        && report.contains("\"a\":{\"maxms\":150,\"streams\":0,\"targetms\":0,\"depthms\":0,\"frames\":0"));
+        gw.stop();
+        check("jitter: stopped", gw.getState() == Gateway.State.STOPPED);
+        a.s.close();
+        b.s.close();
+        sim.close();
+    }
+
+    private static List<Integer> range(int from, int to) {
+        List<Integer> l = new ArrayList<Integer>();
+        for (int i = from; i <= to; i++) {
+            l.add(i);
+        }
+        return l;
     }
 
     private static String hexOf(byte[] b) {

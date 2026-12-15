@@ -73,6 +73,9 @@ public final class RouterConfig implements Json.Writable {
     private final Map<String, Long> talkRadioMap;
     private final String talkRadioEndpoint;
     private final int talkSampleRate;
+    /** 0.14.9: comms.audio.jittermaxms (0 = off) and its .<endpoint> values. */
+    private final int commsJitterMs;
+    private final Map<String, Integer> commsJitterByEndpoint;
     private final int talkHangTimeMillis;
     private final String talkRadioEntityId;
     private final Map<String, Map<String, String>> talkChannelMap;
@@ -338,6 +341,18 @@ public final class RouterConfig implements Json.Writable {
         this.talkRadioEndpoint = p.getString("comms.radio.endpoint", "");
         this.talkSampleRate = p.getInt("comms.audio.samplerate", 16000);
         this.talkHangTimeMillis = p.getInt("comms.radio.hangtimems", 500);
+        // 0.14.9: the adaptive audio jitter buffer, by destination endpoint
+        Integer jd = jitterValue(p, "comms.audio.jittermaxms", id, warnings);
+        this.commsJitterMs = jd == null ? 0 : jd;
+        Map<String, Integer> jmap = new LinkedHashMap<String, Integer>();
+        for (String key : p.getKeysWithPrefix("comms.audio.jittermaxms.")) {
+            String ep = key.substring("comms.audio.jittermaxms.".length()).trim();
+            Integer v = jitterValue(p, key, id, warnings);
+            if (!ep.isEmpty() && v != null) {
+                jmap.put(ep, v);
+            }
+        }
+        this.commsJitterByEndpoint = Collections.unmodifiableMap(jmap);
         Map<String, Map<String, String>> cmap = new LinkedHashMap<String, Map<String, String>>();
         for (String key : p.getKeysWithPrefix("comms.channelmap")) {
             String scope = key.equals("comms.channelmap") ? "" : key.startsWith("comms.channelmap.") ? key.substring("comms.channelmap.".length()) : null;
@@ -595,6 +610,52 @@ public final class RouterConfig implements Json.Writable {
         return talkSampleRate;
     }
 
+    /** Largest {@code comms.audio.jittermaxms} accepted. */
+    public static final int COMMS_JITTER_LIMIT_MS = 2000;
+
+    private static Integer jitterValue(SimwProperties p, String key, String id, List<String> warnings) {
+        String raw = p.getString(key, "").trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        try {
+            int v = Integer.parseInt(raw);
+            if (v < 0 || v > COMMS_JITTER_LIMIT_MS) {
+                warnings.add("router " + id + ": " + key + " must be 0-" + COMMS_JITTER_LIMIT_MS + " ms; using "
+                        + Math.max(0, Math.min(COMMS_JITTER_LIMIT_MS, v)));
+                v = Math.max(0, Math.min(COMMS_JITTER_LIMIT_MS, v));
+            }
+            return v;
+        } catch (NumberFormatException e) {
+            warnings.add("router " + id + ": " + key + " must be a number of milliseconds (0 = off); ignored");
+            return null;
+        }
+    }
+
+    /** @return {@code comms.audio.jittermaxms}: the jitter buffer's maximum delay in ms (0 = off; 0.14.9) */
+    public int getCommsJitterMs() {
+        return commsJitterMs;
+    }
+
+    /** @return {@code comms.audio.jittermaxms.<endpoint>}: endpoint id to its maximum (0 = off) */
+    public Map<String, Integer> getCommsJitterByEndpoint() {
+        return commsJitterByEndpoint;
+    }
+
+    /**
+     * The jitter buffer's maximum for audio sent to an endpoint: its own
+     * {@code comms.audio.jittermaxms.<endpoint>}, else {@code comms.audio.jittermaxms} for an
+     * endpoint into a federation or exercise (not J2J or Kafka, which carry the audio on to another
+     * server, where it is buffered), else 0.
+     */
+    public int commsJitterMs(String endpointId, EndpointType type) {
+        Integer v = commsJitterByEndpoint.get(endpointId);
+        if (v != null) {
+            return v;
+        }
+        return type == EndpointType.J2J || type == EndpointType.KAFKA ? 0 : commsJitterMs;
+    }
+
     public int getTalkHangTimeMillis() {
         return talkHangTimeMillis;
     }
@@ -839,6 +900,8 @@ public final class RouterConfig implements Json.Writable {
             o.put("commscreatemissingchannels", talkCreateMissingChannels);
             o.put("commscreatemappedchannels", talkCreateMappedChannels);
             o.put("commssamplerate", talkSampleRate);
+            o.put("commsjittermaxms", commsJitterMs);
+            o.put("commsjitterbyendpoint", new LinkedHashMap<String, Object>(commsJitterByEndpoint));
         }
         o.put("settings", raw);
         o.put("warnings", warnings);

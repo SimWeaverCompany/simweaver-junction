@@ -23,6 +23,14 @@ final class ModuleParser {
         String location;
         HlaVersion version;
         boolean standardMim;
+        /**
+         * 0.14.9: a class that appears more than once under the same parent is kept as several
+         * definitions, which the merge combines as if they came from separate modules (for an FDD an
+         * RTI returned, which can list a class once per module that contributed to it).
+         */
+        boolean mergeRepeats;
+        /** 0.14.9: qualified names of the classes that appeared more than once (with {@link #mergeRepeats}). */
+        final List<String> repeated = new ArrayList<String>();
         final Map<String, String> identification = new LinkedHashMap<String, String>();
         final List<String> dependencies = new ArrayList<String>();
         RawClass objectRoot;
@@ -162,9 +170,19 @@ final class ModuleParser {
      * @param expected HLA version the caller asked for
      */
     static RawModule parse(XmlLoader.Loaded loaded, int index, HlaVersion expected) throws IemException {
+        return parse(loaded, index, expected, false);
+    }
+
+    /**
+     * @param mergeRepeats keep a class (or attribute/parameter) that appears more than once under the
+     *                     same parent instead of reporting it; see {@link RawModule#mergeRepeats}
+     */
+    static RawModule parse(XmlLoader.Loaded loaded, int index, HlaVersion expected, boolean mergeRepeats)
+            throws IemException {
         XmlNode root = loaded.root;
         RawModule m = new RawModule();
         m.index = index;
+        m.mergeRepeats = mergeRepeats;
         m.label = loaded.label;
         m.location = loaded.location;
 
@@ -289,6 +307,12 @@ final class ModuleParser {
                 continue;
             }
             if (root != null) {
+                if (m.mergeRepeats) {
+                    root.children.addAll(c.children);
+                    root.members.addAll(c.members);
+                    noteRepeat(m, rootName);
+                    continue;
+                }
                 problems.add(m.where(top.getLine()) + ": " + rootName + " is defined more than once in the module");
                 continue;
             }
@@ -301,6 +325,12 @@ final class ModuleParser {
             }
         }
         return root;
+    }
+
+    private static void noteRepeat(RawModule m, String qualifiedName) {
+        if (!m.repeated.contains(qualifiedName)) {
+            m.repeated.add(qualifiedName);
+        }
     }
 
     private static RawClass parseClass(XmlNode node, String classElement, RawClass parent, RawModule m,
@@ -333,8 +363,12 @@ final class ModuleParser {
                 if (sub != null) {
                     for (RawClass existing : c.children) {
                         if (existing.name.equals(sub.name)) {
-                            problems.add(m.where(ch.getLine()) + ": class '" + sub.qualifiedName
-                                    + "' is defined twice in the same module");
+                            if (m.mergeRepeats) {
+                                noteRepeat(m, sub.qualifiedName);
+                            } else {
+                                problems.add(m.where(ch.getLine()) + ": class '" + sub.qualifiedName
+                                        + "' is defined twice in the same module");
+                            }
                         }
                     }
                     c.children.add(sub);
@@ -343,7 +377,7 @@ final class ModuleParser {
                 RawMember mem = parseMember(ch, memberElement, c, m, problems);
                 if (mem != null) {
                     for (RawMember existing : c.members) {
-                        if (existing.name.equals(mem.name)) {
+                        if (existing.name.equals(mem.name) && !m.mergeRepeats) {
                             problems.add(m.where(ch.getLine()) + ": " + memberElement + " '" + mem.name
                                     + "' is declared twice in class '" + c.qualifiedName + "'");
                         }

@@ -220,7 +220,7 @@
 			netn: 'off', netnUid: 'stable', netnClasses: '',
 			mode: 'full', msgs: { audio: true, radio: true, text: true, image: true }, track: true, match: 'name', channels: '*', mirror: true, create: false,
 			cmap: [], umap: [], radio: false, radioEp: '', rmap: [{ ch: '', mhz: '' }], entityid: '900-99-1',
-			sr: '16000', order: 'little', enc: 'pcm16be', rprsr: '', hang: '500', pduTypes: '',
+			sr: '16000', order: 'little', enc: 'pcm16be', rprsr: '', hang: '500', jitter: '', pduTypes: '',
 			saveKit: false, kitName: ''
 		};
 		Object.keys(over || {}).forEach(function (k) { r[k] = over[k]; });
@@ -989,6 +989,13 @@
 				], { head: true, arrow: 1, addLabel: 'Pair two UUIDs', make: function () { return { scope: '', from: '', to: '' }; } })
 			], !track));
 		}
+		// 0.14.9: the audio jitter buffer
+		card.appendChild(ca.grid([
+			ca.field('Audio jitter buffer', el('div.ca-inline', null, [ca.input(rt, 'jitter', { numeric: true, placeholder: 'off',
+				validate: function (v) { return !String(v).trim() || (/^\d{1,4}$/.test(String(v).trim()) && Number(v) <= 2000) ? null : '0-2000 ms'; } }),
+				el('span.ca-unit', { text: 'ms at most' })]),
+				'For audio that crosses a network with latency spikes: held at most this long and sent on at an even pace, so it is not chopped. The delay adapts to the link. Can be changed per endpoint and at the start.', { opt: true })
+		]));
 		card.appendChild(ca.sub('Radio bridge'));
 		card.appendChild(ca.grid([
 			ca.field('Radio', ca.check(rt, 'radio', 'Put HLA Comms channels on **RPR / DIS radio** frequencies'),
@@ -1224,6 +1231,14 @@
 		Object.keys(ub).forEach(function (sc, i) {
 			put(sc ? 'comms.channeluuidmap.' + sc : 'comms.channeluuidmap', ub[sc].join('; '), i === 0 ? 'channel UUID pairs (checked first)' : null);
 		});
+		var jit = String(rt.jitter || '').trim();
+		if (jit && jit !== '0') {
+			if (/^\d{1,4}$/.test(jit) && Number(jit) <= 2000) {
+				put('comms.audio.jittermaxms', jit, 'audio jitter buffer: at most this much delay, ms (comms.audio.jittermaxms.<endpoint> for one endpoint)');
+			} else {
+				issues.push({ level: 'err', text: label + ': the audio jitter buffer is 0-2000 ms.' });
+			}
+		}
 		if (rt.radio) {
 			put('comms.radio.endpoint', rt.radioEp, 'radio bridge: the DIS or RPR endpoint, and channel = frequency in Hz');
 			if (!rt.radioEp) { issues.push({ level: 'err', text: label + ': choose the radio endpoint.' }); }

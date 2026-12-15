@@ -18,11 +18,12 @@
 	var jx = Rift.junction;
 
 	var dialog, form, summary, instanceHost, varsHost, result, submitBtn;
-	var state = { group: null, onDone: null, busy: false, vars: null, instance: null, done: false, lsds: [] };
+	var state = { group: null, onDone: null, busy: false, vars: null, instance: null, done: false, lsds: [], jitter: [] };
 
 	function validate() {
 		var ok = state.vars ? state.vars.validate() : true;
 		ok = (state.instance ? state.instance.validate() : true) && ok;
+		state.jitter.forEach(function (x) { ok = ok && x.block.valid(); });
 		submitBtn.disabled = state.busy || !ok;
 		return ok;
 	}
@@ -40,7 +41,11 @@
 		state.lsds.forEach(function (x) {
 			if (x.block.changed()) { (lsds[x.cfg] = lsds[x.cfg] || {})[x.ep] = x.block.value(); }
 		});
-		jx.startGroup(state.group.group, state.vars ? state.vars.values() : {}, state.instance ? state.instance.value() : '', lsds).then(function (r) {
+		var jitter = {};
+		state.jitter.forEach(function (x) {
+			if (x.block.changed()) { (jitter[x.cfg] = jitter[x.cfg] || {})[x.ep] = x.block.value(); }
+		});
+		jx.startGroup(state.group.group, state.vars ? state.vars.values() : {}, state.instance ? state.instance.value() : '', lsds, jitter).then(function (r) {
 			finish();
 			showResults(r);
 			if (state.onDone) { state.onDone(r); }
@@ -120,6 +125,26 @@
 			varsHost.appendChild(el('details.jx-lsd-group', null, [
 				el('summary', { text: 'LSDs of the ' + rows.length + ' HLA endpoint' + (rows.length === 1 ? '' : 's') + ' (configured defaults unless changed here)' })
 			].concat(rows)));
+		}
+		// 0.14.9: the audio jitter buffers of the HLA Comms gateways, folded away too
+		state.jitter = [];
+		var jrows = [];
+		(configs || []).forEach(function (c) {
+			var jc = c.commsjitter;
+			if (!jc) { return; }
+			(c.endpoints || []).forEach(function (ep) {
+				if (jc[ep.id] === undefined || ((ep.isj2j || ep.iskafka) && !(jc[ep.id] > 0))) { return; }
+				var b = Rift.junctionStart.jitterBlock(ep, jc[ep.id], validate,
+					(c.name || c.id) + ' · ' + (ep.name || ep.id) + ' · audio jitter buffer, max');
+				state.jitter.push({ cfg: c.id, ep: ep.id, block: b });
+				jrows.push(el('div.jx-lsd-row', null, b.root));
+			});
+		});
+		if (jrows.length) {
+			varsHost.appendChild(el('details.jx-lsd-group', null, [
+				el('summary', { text: 'Audio jitter buffers of the ' + jrows.length + ' HLA Comms endpoint'
+					+ (jrows.length === 1 ? '' : 's') + ' (configured values unless changed here)' })
+			].concat(jrows)));
 		}
 		validate();
 		if (typeof dialog.showModal === 'function') { dialog.showModal(); } else { dialog.setAttribute('open', ''); }

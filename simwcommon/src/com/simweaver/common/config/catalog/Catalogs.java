@@ -359,7 +359,11 @@ public final class Catalogs {
             choice("comms.audio.rprencoding", "pcm16be", "pcm16le", "mulaw").def("pcm16be").alias("talk.audio.rprencoding")
                     .doc("junction 6").help("pcm16be, pcm16le or mulaw"),
             integer("comms.audio.rprsamplerate").range(1000, 192000).alias("talk.audio.rprsamplerate").doc("junction 6")
-                    .help("Resampled to this rate when sent as RPR"));
+                    .help("Resampled to this rate when sent as RPR"),
+            integer("comms.audio.jittermaxms").def(0).range(0, 2000).doc("junction 6")
+                    .help("Audio jitter buffer: at most this much delay, ms (0 = off)"),
+            integer("comms.audio.jittermaxms.<endpoint>").range(0, 2000).doc("junction 6")
+                    .help("The same, for audio sent into that endpoint"));
 
     /** Gateway files ({@code etc/junctions/*.junction.settings}). */
     public static final SettingsCatalog GATEWAY = new SettingsCatalog("gateway configuration", "etc/junctions").add(

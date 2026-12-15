@@ -25,4 +25,7 @@ junction.comms.audio.rprencoding=pcm16be
 junction.comms.audio.rprsamplerate=8000
 # after the last HLA Comms audio frame, the radio stays "transmitting" this long
 junction.comms.radio.hangtimems=500
+# 0.14.9: audio jitter buffer for audio that crosses a network with latency spikes: held at most this
+# many ms and sent on at an even pace (0 = off); .<endpoint> for one endpoint, e.g. ...jittermaxms.radio=0
+#junction.comms.audio.jittermaxms=200
 junction.autostart=false

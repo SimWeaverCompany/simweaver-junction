@@ -20,6 +20,7 @@ import com.simweaver.junction.endpoint.EndpointState;
 import com.simweaver.junction.endpoint.Interest;
 import com.simweaver.junction.endpoint.NameCandidates;
 import com.simweaver.junction.router.IemRouter;
+import com.simweaver.junction.router.audio.JitterBuffer;
 import com.simweaver.junction.router.ModelTools;
 
 import java.net.InetAddress;
@@ -110,6 +111,10 @@ final class TalkBridge implements IemRouter.Extension {
 
     private final RouterConfig cfg;
     private final String gatewayId;
+    /** 0.14.9: the adaptive audio jitter buffer (comms.audio.jittermaxms) and its maximum per endpoint id. */
+    private final JitterBuffer jitter = new JitterBuffer();
+    private final Map<String, Integer> jitterGiven;
+    private final Map<String, Integer> jitterMs = new HashMap<String, Integer>();
     private final SecureRandom random = new SecureRandom();
     private final List<Pattern> channelFilter = new ArrayList<Pattern>();
     private final boolean lobbyOnly;
@@ -138,8 +143,17 @@ final class TalkBridge implements IemRouter.Extension {
     private final Map<String, Boolean> warned = new HashMap<String, Boolean>();
 
     TalkBridge(RouterConfig cfg, String gatewayId) {
+        this(cfg, gatewayId, null);
+    }
+
+    /**
+     * @param jitter endpoint id to the audio jitter buffer's maximum in ms (0.14.9); null or missing
+     *               endpoints: from the settings
+     */
+    TalkBridge(RouterConfig cfg, String gatewayId, Map<String, Integer> jitter) {
         this.cfg = cfg;
         this.gatewayId = gatewayId;
+        this.jitterGiven = jitter == null ? Collections.<String, Integer>emptyMap() : new HashMap<String, Integer>(jitter);
         for (String c : cfg.getTalkChannels()) {
             channelFilter.add(Pattern.compile(glob(c), Pattern.CASE_INSENSITIVE));
         }
@@ -488,7 +502,7 @@ final class TalkBridge implements IemRouter.Extension {
         long frequency;
         long streamTag;
         int status;
-        long lastAudio;
+        volatile long lastAudio;
         final Deque<Map<String, HValue>> buffered = new ArrayDeque<Map<String, HValue>>();
     }
 
@@ -614,6 +628,17 @@ final class TalkBridge implements IemRouter.Extension {
     @Override
     public void started(IemRouter r, List<Endpoint> endpoints, Map<String, ModelTools> tools) {
         this.router = r;
+        boolean anyJitter = false;
+        for (Endpoint e : endpoints) {
+            Integer given = jitterGiven.get(e.id());
+            int ms = given != null ? given : cfg.commsJitterMs(e.id(), e.type());
+            ms = Math.max(0, Math.min(JitterBuffer.MAX_LIMIT_MS, ms));
+            jitterMs.put(e.id(), ms);
+            anyJitter |= ms > 0;
+        }
+        if (anyJitter) {
+            jitter.start("Junction-" + gatewayId + "-jitter");
+        }
         long now = System.currentTimeMillis();
         for (Endpoint e : endpoints) {
             if (isTalkSide(e)) {
@@ -1237,6 +1262,85 @@ final class TalkBridge implements IemRouter.Extension {
         sendSignal(tx, signal);
     }
 
+    // ================================================================== 0.14.9: jitter buffer
+
+    private int jitterMs(Endpoint d) {
+        Integer v = jitterMs.get(d.id());
+        return v == null ? 0 : v;
+    }
+
+    /** A frame's length in microseconds from its HLA Comms content (0: cannot be told). */
+    private long talkFrameUs(byte[] audio, int codec) {
+        if (audio == null) {
+            return 0;
+        }
+        if (codec == AUDIO_CODEC_PCM16) {
+            return cfg.getTalkSampleRate() <= 0 ? 0 : (audio.length / 2) * 1_000_000L / cfg.getTalkSampleRate();
+        }
+        if (codec == AUDIO_CODEC_OPUS) {
+            return Pcm.opusSamples(audio) * 1_000_000L / 48000;
+        }
+        return 0;
+    }
+
+    /**
+     * Sends an interaction now, or through the jitter buffer when the endpoint has one.
+     *
+     * @param stream the audio stream (sender and channel, or transmitter)
+     * @param durUs  the frame's length (0: unknown)
+     * @param after  run after the send (on the player thread when buffered), or null
+     */
+    private void sendAudio(Endpoint d, int cls, int[] ids, byte[][] values, byte[] tag, String stream, long durUs,
+                           Runnable after) {
+        int ms = jitterMs(d);
+        Runnable send = () -> {
+            d.sendInteraction(cls, ids, values, tag);
+            if (after != null) {
+                after.run();
+            }
+        };
+        if (ms <= 0) {
+            send.run();
+        } else {
+            jitter.offer(d.id(), stream, ms, durUs, send, JitterBuffer.nowUs());
+        }
+    }
+
+    /**
+     * HLA Comms audio routed from one Comms side to another: held in the destination's jitter
+     * buffer when it has one.
+     */
+    @Override
+    public boolean hold(Endpoint s, Endpoint d, int destinationClass, int[] parameters, byte[][] values, byte[] tag) {
+        if (jitterMs(d) <= 0) {
+            return false;
+        }
+        TalkSide to = talk.get(d);
+        if (to == null) {
+            return false;
+        }
+        String cls = to.interactionClassName(destinationClass);
+        if (!is(cls, AUDIO)) {
+            return false;
+        }
+        Map<String, byte[]> p = to.byName(parameters, values, false);
+        long durUs = 0;
+        byte[] content = p.get("AudioContent");
+        if (content != null) {
+            HValue c = to.decodeParameter(cls, "AudioContent", content);
+            if (c != null && c.field("Audio") != null && c.field("Codec") != null) {
+                durUs = talkFrameUs(c.field("Audio").asBytes(), (int) c.field("Codec").asLong());
+            }
+        }
+        String stream = s.id() + "|" + hexOrEmpty(p.get("SenderUUID")) + "|" + hexOrEmpty(p.get("ChannelUUID"));
+        sendAudio(d, destinationClass, parameters, values, tag, stream, durUs, null);
+        return true;
+    }
+
+    private static String hexOrEmpty(byte[] b) {
+        return b == null ? "" : hex(b);
+    }
+
     /** AudioData fields for Talk audio, or null when the codec cannot be sent. */
     private Map<String, HValue> toRpr(byte[] audio, int codec) {
         Map<String, HValue> a = new LinkedHashMap<String, HValue>();
@@ -1322,8 +1426,17 @@ final class TalkBridge implements IemRouter.Extension {
         Map<String, Object> p = new LinkedHashMap<String, Object>();
         p.put("AudioData", HValue.ofRecord(a));
         Object[] enc = radio.encodeParameters(SIGNAL, p);
-        radio.e.sendInteraction(radio.interactionClass(SIGNAL), (int[]) enc[0], (byte[][]) enc[1], null);
-        framesToRpr.incrementAndGet();
+        long durUs = 0;
+        HValue count = audio.get("SampleCount");
+        HValue rate = audio.get("SampleRate");
+        if (count != null && rate != null && rate.asLong() > 0) {
+            durUs = count.asLong() * 1_000_000L / rate.asLong();
+        }
+        sendAudio(radio.e, radio.interactionClass(SIGNAL), (int[]) enc[0], (byte[][]) enc[1], null,
+                "tx|" + tx.streamTag, durUs, () -> {
+                    framesToRpr.incrementAndGet();
+                    tx.lastAudio = System.currentTimeMillis();   // the transmitter's hang time counts from here
+                });
     }
 
     /** RPR audio on a mapped frequency: sent into the mapped Talk channels. */
@@ -1418,8 +1531,21 @@ final class TalkBridge implements IemRouter.Extension {
             pv.put("RadioModuleIndex", HValue.ofInt(0));
         }
         Object[] e = t.encodeParameters(cls, pv);
-        t.e.sendInteraction(t.interactionClass(cls), (int[]) e[0], (byte[][]) e[1], null);
-        framesToTalk.incrementAndGet();
+        HValue audio = content.get("Audio");
+        HValue codec = content.get("Codec");
+        long durUs = audio == null || codec == null ? 0 : talkFrameUs(audio.asBytes(), (int) codec.asLong());
+        sendAudio(t.e, t.interactionClass(cls), (int[]) e[0], (byte[][]) e[1], null,
+                "rpr|" + frequency + "|" + hex(channel), durUs, framesToTalk::incrementAndGet);
+    }
+
+    @Override
+    public void stopping() {
+        jitter.stop();                                       // 0.14.9: frames still held are dropped
+    }
+
+    /** Stops the jitter buffer's player (also when the router stops without the dispatcher). */
+    void stopJitter() {
+        jitter.stop();
     }
 
     // ================================================================== Extension: time
@@ -1494,6 +1620,19 @@ final class TalkBridge implements IemRouter.Extension {
             o.put("droppedunknownchannel", droppedUnknownChannel.get());
             o.put("channelscreated", channelsCreated.get());
             o.put("createmappedchannels", createMapped);
+            Map<String, Object> jr = jitter.report();
+            if (!jr.isEmpty() || jitterMs.values().stream().anyMatch(v -> v > 0)) {
+                Json.JsonObject j = Json.object();
+                for (Map.Entry<String, Integer> e : jitterMs.entrySet()) {
+                    if (e.getValue() > 0) {
+                        Object r = jr.get(e.getKey());
+                        j.put(e.getKey(), r != null ? r : Json.object().put("maxms", e.getValue()).put("streams", 0)
+                                .put("targetms", 0).put("depthms", 0).put("frames", 0).put("underruns", 0)
+                                .put("dropped", 0).put("spurts", 0));
+                    }
+                }
+                o.put("jitter", j);                                  // 0.14.9
+            }
             if (radio != null) {
                 o.put("radio", Json.object().put("endpoint", radio.e.id()).put("transmitters", radio.own.size())
                         .put("heard", radio.heard.size()).put("framestorpr", framesToRpr.get())

@@ -36,9 +36,9 @@ import java.util.logging.Logger;
  *   GET    /junktion/configs/{cfgid}/compatibility                   routes and drops, from the FOMs
  *   GET    /junktion/configs/{cfgid}/endpoints/{epid}/targets        federations / exercises / Talk channels (?federation=)
  *   GET    /junktion/gateways                                        running gateways
- *   POST   /junktion/gateways   {"configid":"..","targets":{"ep":".."},"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"ep":".."}}   start
+ *   POST   /junktion/gateways   {"configid":"..","targets":{"ep":".."},"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"ep":".."},"jitter":{"ep":200}}   start
  *   GET    /junktion/groups                                          groups, their gateways, variables and running instances
- *   POST   /junktion/groups/{group}/start   {"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"cfg":{"ep":".."}}}   start every gateway of the group
+ *   POST   /junktion/groups/{group}/start   {"vars":{"GROUPVAR1":".."},"instance":"..","lsds":{"cfg":{"ep":".."}},"jitter":{"cfg":{"ep":200}}}   start every gateway of the group
  *                                          as one instance (201 all, 207 some: see "results"; 400 GROUP_START_FAILED none;
  *                                          409 INSTANCE_RUNNING)
  *   POST   /junktion/groups/{group}/stop    {"instance":".."} (optional)   stop the group's running gateways (of one instance)
@@ -208,8 +208,9 @@ public final class JunktionApi implements ApiCallHandlerWithBody {
         }
         Map<String, String> vars = vars(b.get("vars"));
         Map<String, String> lsds = lsds(b.get("lsds"), "lsds");
+        Map<String, Integer> jitter = jitter(b.get("jitter"), "jitter");
         try {
-            Gateway g = manager.start(configId, targets, vars, text(b.get("instance")), lsds);
+            Gateway g = manager.start(configId, targets, vars, text(b.get("instance")), lsds, jitter);
             Json.JsonObject r = Json.object().put("success", true).put("gateway", g);
             String warning = manager.sharedTargetWarning(g);
             r.putIfNotNull("warning", warning);
@@ -224,6 +225,7 @@ public final class JunktionApi implements ApiCallHandlerWithBody {
                 case "VARIABLES_REQUIRED":
                 case "INSTANCE_INVALID":
                 case "LSD_INVALID":
+                case "JITTER_INVALID":
                     status = 400;
                     break;
                 case "TARGET_CONFLICT":
@@ -279,6 +281,33 @@ public final class JunktionApi implements ApiCallHandlerWithBody {
         return out;
     }
 
+    /**
+     * 0.14.9: {"endpoint id": ms}, the audio jitter buffer's maximum (0 = off) for this run.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Integer> jitter(Object v, String what) {
+        Map<String, Integer> out = new LinkedHashMap<String, Integer>();
+        if (v == null) {
+            return out;
+        }
+        if (!(v instanceof Map)) {
+            throw new BadRequest(what + " must be an object: {\"endpoint id\": milliseconds}");
+        }
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) v).entrySet()) {
+            Object x = e.getValue();
+            long n;
+            if (x instanceof Number && ((Number) x).doubleValue() == Math.rint(((Number) x).doubleValue())) {
+                n = ((Number) x).longValue();
+            } else if (x instanceof String && ((String) x).trim().matches("\\d{1,6}")) {
+                n = Long.parseLong(((String) x).trim());
+            } else {
+                throw new BadRequest(what + "." + e.getKey() + " must be a whole number of milliseconds");
+            }
+            out.put(e.getKey().trim(), (int) Math.max(-1, Math.min(Integer.MAX_VALUE, n)));
+        }
+        return out;
+    }
+
     private XrResultPair startGroup(String group, String body) {
         Map<String, Object> b = body == null || body.trim().isEmpty() ? new LinkedHashMap<String, Object>() : jsonBody(body);
         Map<String, String> vars = vars(b.get("vars"));
@@ -293,9 +322,20 @@ public final class JunktionApi implements ApiCallHandlerWithBody {
                 lsds.put(String.valueOf(e.getKey()).trim(), lsds(e.getValue(), "lsds." + e.getKey()));
             }
         }
+        Map<String, Map<String, Integer>> jitter = null;
+        Object jo = b.get("jitter");
+        if (jo != null) {
+            if (!(jo instanceof Map)) {
+                throw new BadRequest("jitter must be an object: {\"gateway configuration id\": {\"endpoint id\": milliseconds}}");
+            }
+            jitter = new LinkedHashMap<String, Map<String, Integer>>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) jo).entrySet()) {
+                jitter.put(String.valueOf(e.getKey()).trim(), jitter(e.getValue(), "jitter." + e.getKey()));
+            }
+        }
         List<JunctionManager.GroupStart> results;
         try {
-            results = manager.startGroup(group, vars, text(b.get("instance")), lsds);
+            results = manager.startGroup(group, vars, text(b.get("instance")), lsds, jitter);
         } catch (GatewayException e) {
             return error("INSTANCE_RUNNING".equals(e.getCode()) ? 409 : 400, e.getCode(), e.getMessage());
         }

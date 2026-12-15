@@ -16,6 +16,8 @@ public final class IemOptions {
     private boolean strictReferences = true;
     private boolean extendedMerging = true;
     private boolean warningsAsErrors;
+    private boolean mergeRepeatedClasses;
+    private boolean equivalentDatatypes = true;
 
     /** Default options. */
     public IemOptions() {
@@ -28,6 +30,8 @@ public final class IemOptions {
         this.strictReferences = other.strictReferences;
         this.extendedMerging = other.extendedMerging;
         this.warningsAsErrors = other.warningsAsErrors;
+        this.mergeRepeatedClasses = other.mergeRepeatedClasses;
+        this.equivalentDatatypes = other.equivalentDatatypes;
     }
 
     public boolean isIncludeStandardMim() {
@@ -101,6 +105,44 @@ public final class IemOptions {
     /** When true, any warning makes the build fail with an {@link IemException} (default false). */
     public IemOptions setWarningsAsErrors(boolean warningsAsErrors) {
         this.warningsAsErrors = warningsAsErrors;
+        return this;
+    }
+
+    public boolean isMergeRepeatedClasses() {
+        return mergeRepeatedClasses;
+    }
+
+    /**
+     * 0.14.9: when true, a class that appears more than once under the same parent in one document
+     * is not an error: its definitions are combined by the same rules as definitions from separate
+     * modules (the same attribute or parameter must agree; with extended merging, new ones are
+     * added), and one warning names the repeated classes. Default false: in a FOM module a class
+     * defined twice is a mistake. Set for an FDD an RTI returned ({@code HLAcurrentFDD}): some RTIs
+     * list a class there once per module that contributed to it, and the RTI has already accepted
+     * the definitions.
+     */
+    public IemOptions setMergeRepeatedClasses(boolean mergeRepeatedClasses) {
+        this.mergeRepeatedClasses = mergeRepeatedClasses;
+        return this;
+    }
+
+    public boolean isEquivalentDatatypes() {
+        return equivalentDatatypes;
+    }
+
+    /**
+     * 0.14.9: when true (default), two definitions of a datatype with the same name that differ only
+     * in the names of the types they are built on (a simple or enumerated type's representation, an
+     * array's element type, a record's field types, a variant's discriminant type) are accepted when
+     * those types encode the same way: the same size and byte order, all the way down. The first
+     * definition is kept and a warning names the difference, and says so when one side is signed and
+     * the other unsigned. Typical case: RPR FOM v2 builds {@code UnsignedInteger32} on its own
+     * {@code RPRunsignedInteger32BE} (IEEE 1516-2010 has no unsigned basic types) and another FOM
+     * builds it on {@code HLAinteger32BE} or a basic type of its own. When false any such difference
+     * is an error.
+     */
+    public IemOptions setEquivalentDatatypes(boolean equivalentDatatypes) {
+        this.equivalentDatatypes = equivalentDatatypes;
         return this;
     }
 }

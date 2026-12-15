@@ -71,19 +71,23 @@
 
 		/** Starts a gateway; joins can take a while. @returns {Promise<{gateway, warning?}>} */
 		/** lsds: {"endpoint id": "LSD"} for the HLA endpoints that do not use their configured default */
-		startGateway: function (cfgId, targets, vars, instance, lsds) {
+		/** jitter: {"endpoint id": ms} for the endpoints whose audio jitter buffer differs from the configured one (0.14.9) */
+		startGateway: function (cfgId, targets, vars, instance, lsds, jitter) {
 			var body = { configid: cfgId, targets: targets || {}, vars: vars || {} };
 			if (instance) { body.instance = instance; }
 			if (lsds && Object.keys(lsds).length) { body.lsds = lsds; }
+			if (jitter && Object.keys(jitter).length) { body.jitter = jitter; }
 			return api.postJson(endpoints.gateways(), body, { timeoutMs: 120000 });
 		},
 
 		/** Starts every gateway of a group. Partial success (207) resolves: check results[].success. */
 		/** lsds: {"gateway configuration id": {"endpoint id": "LSD"}}, only the ones not left at their default */
-		startGroup: function (group, vars, instance, lsds) {
+		/** jitter: {"gateway configuration id": {"endpoint id": ms}} (0.14.9) */
+		startGroup: function (group, vars, instance, lsds, jitter) {
 			var body = { vars: vars || {} };
 			if (instance) { body.instance = instance; }
 			if (lsds && Object.keys(lsds).length) { body.lsds = lsds; }
+			if (jitter && Object.keys(jitter).length) { body.jitter = jitter; }
 			return api.postJson(endpoints.groupStart(group), body, { timeoutMs: 300000 });
 		},
 

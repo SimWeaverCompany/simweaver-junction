@@ -1,11 +1,11 @@
 # SimWeaver Junction - container image. The installation guide, 1c, has the details.
 #
 # Build from the program folder (the unpacked zip):
-#   docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.8 .
+#   docker build -f deploy/docker/Dockerfile -t simweaver-junction:0.14.9 .
 # Run, with the site in the volume junction-site and the RTI mounted at /opt/rti (leave that mount out
 # for DIS only):
 #   docker run -d --name simweaver-junction --network host \
-#     -v junction-site:/var/lib/simweaver-junction -v /opt/anrti:/opt/rti:ro simweaver-junction:0.14.8
+#     -v junction-site:/var/lib/simweaver-junction -v /opt/anrti:/opt/rti:ro simweaver-junction:0.14.9
 # or: docker compose -f deploy/docker/compose.yaml up -d
 #
 # The program is in /opt/simweaver/junction, owned by root and read-only to the server; the site
